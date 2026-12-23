@@ -867,16 +867,27 @@ def _execute_draw_in_current_tx(
         if not _is_makeup_time_eligible(activity):
             raise BusinessError("统一随机补抽仅允许在活动已结束（ENDED）或已过截止时间后执行", 400)
 
-    # 3. 固定锁顺序加行级排他锁：先 Direction，再 StudentDirectionTask
-    #    PostgreSQL 下 FOR UPDATE 严格串行化该方向库存变更；SQLite 下通过 BEGIN IMMEDIATE 串行化写事务
+    # 3. 固定无环锁顺序，在任何写入与 flush 前一次性加行级排他更新锁：
+    #    Student -> Direction -> StudentDirectionTask
+    #    PostgreSQL 下使用 FOR NO KEY UPDATE（SQLAlchemy key_share=True），
+    #    既串行化同生跨方向并发与同方向库存变更，又与外键 FOR KEY SHARE 兼容，根除锁升级死锁；
+    #    SQLite 下通过进程内 _SQLITE_WRITE_LOCK 串行化写事务。
     bind = db.get_bind()
     is_pg = bind.dialect.name == "postgresql"
+    if is_pg:
+        locked_student = db.scalar(
+            select(Student).where(Student.id == student.id).with_for_update(key_share=True)
+        )
+        if not locked_student or not locked_student.is_active:
+            raise BusinessError("学生账号不存在或已停用", 403)
+        student = locked_student
+
     dir_stmt = select(Direction).where(
         Direction.id == direction_id,
         Direction.activity_id == activity.id,
     )
     if is_pg:
-        dir_stmt = dir_stmt.with_for_update()
+        dir_stmt = dir_stmt.with_for_update(key_share=True)
     direction = db.scalar(dir_stmt)
     if not direction or not direction.is_enabled:
         raise BusinessError("导师方向不存在或未启用", 404)
@@ -889,7 +900,7 @@ def _execute_draw_in_current_tx(
         StudentDirectionTask.direction_id == direction.id,
     )
     if is_pg:
-        task_stmt = task_stmt.with_for_update()
+        task_stmt = task_stmt.with_for_update(key_share=True)
     task = db.scalar(task_stmt)
     if not task or task.required_count <= 0:
         raise BusinessError("您无需参与该方向的抽签任务", 403)
@@ -1047,13 +1058,7 @@ def _execute_draw_in_current_tx(
     db.add(rec)
     db.flush()
 
-    # 7. 更新学生全部完成时间（PG 下先锁 Student 行防止两方向同时完抽漏写 completed_all_at）
-    if is_pg:
-        locked_student = db.scalar(
-            select(Student).where(Student.id == student.id).with_for_update()
-        )
-        if locked_student:
-            student = locked_student
+    # 7. 更新学生全部完成时间（步骤 3.1 已前置持有 Student 行 FOR NO KEY UPDATE 锁，同生跨方向并发已串行）
     all_tasks = db.scalars(
         select(StudentDirectionTask).where(StudentDirectionTask.student_id == student.id)
     ).all()
