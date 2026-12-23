@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dayumentor-kaniko-build
+  namespace: dayumentor
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: backend-build
+          image: gcr.io/kaniko-project/executor:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--context=/workspace/backend"
+            - "--dockerfile=Dockerfile"
+            - "--destination=registry.hydrosim.cn/dayumentor/backend:latest"
+            - "--cache=false"
+          volumeMounts:
+            - name: regcred
+              mountPath: /kaniko/.docker/config.json
+              subPath: .dockerconfigjson
+            - name: buildctx
+              mountPath: /workspace
+        - name: frontend-build
+          image: gcr.io/kaniko-project/executor:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--context=/workspace/frontend"
+            - "--dockerfile=Dockerfile.k3s"
+            - "--destination=registry.hydrosim.cn/dayumentor/frontend:latest"
+            - "--cache=false"
+          volumeMounts:
+            - name: regcred
+              mountPath: /kaniko/.docker/config.json
+              subPath: .dockerconfigjson
+            - name: buildctx
+              mountPath: /workspace
+      volumes:
+        - name: regcred
+          secret:
+            secretName: registry-pull
+        - name: buildctx
+          hostPath:
+            path: /tmp/dayumentor-build
+            type: Directory

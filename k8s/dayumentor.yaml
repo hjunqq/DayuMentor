@@ -1,0 +1,270 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dayumentor
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dayumentor-pgdata
+  namespace: dayumentor
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dayumentor-postgres
+  namespace: dayumentor
+  labels:
+    app: dayumentor-postgres
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: dayumentor-postgres
+  template:
+    metadata:
+      labels:
+        app: dayumentor-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5432
+              name: pg
+          env:
+            - name: POSTGRES_DB
+              value: dayumentor
+            - name: POSTGRES_USER
+              value: dayumentor
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dayumentor-secret
+                  key: POSTGRES_PASSWORD
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "dayumentor", "-d", "dayumentor"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "dayumentor", "-d", "dayumentor"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      volumes:
+        - name: pgdata
+          persistentVolumeClaim:
+            claimName: dayumentor-pgdata
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dayumentor-postgres
+  namespace: dayumentor
+spec:
+  selector:
+    app: dayumentor-postgres
+  ports:
+    - name: pg
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dayumentor-backend
+  namespace: dayumentor
+  labels:
+    app: dayumentor-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dayumentor-backend
+  template:
+    metadata:
+      labels:
+        app: dayumentor-backend
+    spec:
+      imagePullSecrets:
+        - name: registry-pull
+      containers:
+        - name: backend
+          image: registry.hydrosim.cn/dayumentor/backend:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: APP_ENV
+              value: production
+            - name: PUBLIC_BASE_URL
+              value: "https://dayumentor.hydrosim.cn"
+            - name: INITIAL_ADMIN_USERNAME
+              value: "admin"
+            - name: INITIAL_ADMIN_DISPLAY_NAME
+              value: "大禹学院教务管理员"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dayumentor-secret
+                  key: POSTGRES_PASSWORD
+            - name: DATABASE_URL
+              value: "postgresql+psycopg://dayumentor:$(POSTGRES_PASSWORD)@dayumentor-postgres:5432/dayumentor"
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: dayumentor-secret
+                  key: JWT_SECRET_KEY
+            - name: CREDENTIAL_FERNET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: dayumentor-secret
+                  key: CREDENTIAL_FERNET_KEY
+            - name: INITIAL_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dayumentor-secret
+                  key: INITIAL_ADMIN_PASSWORD
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            failureThreshold: 30
+            periodSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            periodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dayumentor-backend
+  namespace: dayumentor
+spec:
+  selector:
+    app: dayumentor-backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dayumentor-frontend
+  namespace: dayumentor
+  labels:
+    app: dayumentor-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dayumentor-frontend
+  template:
+    metadata:
+      labels:
+        app: dayumentor-frontend
+    spec:
+      imagePullSecrets:
+        - name: registry-pull
+      containers:
+        - name: nginx
+          image: registry.hydrosim.cn/dayumentor/frontend:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80
+              name: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            periodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dayumentor-frontend
+  namespace: dayumentor
+spec:
+  selector:
+    app: dayumentor-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dayumentor
+  namespace: dayumentor
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-dns-aliyun
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - dayumentor.hydrosim.cn
+      secretName: dayumentor-tls
+  rules:
+    - host: dayumentor.hydrosim.cn
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dayumentor-frontend
+                port:
+                  number: 80

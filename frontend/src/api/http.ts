@@ -1,0 +1,75 @@
+import axios from 'axios'
+
+export const STUDENT_TOKEN_KEY = 'dayumentor_student_token'
+export const ADMIN_TOKEN_KEY = 'dayumentor_admin_token'
+
+export const studentApi = axios.create({
+  baseURL: '/api/v1',
+  timeout: 20000,
+})
+
+studentApi.interceptors.request.use((config) => {
+  const token = localStorage.getItem(STUDENT_TOKEN_KEY)
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+studentApi.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    if (err?.response?.status === 401 && !err?.config?.url?.includes('/auth/student/login')) {
+      localStorage.removeItem(STUDENT_TOKEN_KEY)
+      if (!window.location.pathname.startsWith('/login')) {
+        window.location.href = '/login'
+      }
+    }
+    return Promise.reject(err)
+  }
+)
+
+export const adminApi = axios.create({
+  baseURL: '/api/v1',
+  timeout: 30000,
+})
+
+adminApi.interceptors.request.use((config) => {
+  const token = localStorage.getItem(ADMIN_TOKEN_KEY)
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+adminApi.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    if (err?.response?.status === 401 && !err?.config?.url?.includes('/auth/admin/login')) {
+      localStorage.removeItem(ADMIN_TOKEN_KEY)
+      if (!window.location.pathname.startsWith('/admin/login')) {
+        window.location.href = '/admin/login'
+      }
+    }
+    return Promise.reject(err)
+  }
+)
+
+export function extractErrorMessage(err: any, fallback = '请求失败，请稍后重试'): string {
+  const detail = err?.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (detail && typeof detail === 'object' && typeof detail.message === 'string') return detail.message
+  if (err?.code === 'ECONNABORTED') return '网络请求超时，请稍后重试'
+  return err?.message || fallback
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}

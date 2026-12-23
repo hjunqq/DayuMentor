@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dayumentor-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dayumentor}
+      POSTGRES_USER: ${POSTGRES_USER:-dayumentor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMe_Dayu2026}
+    volumes:
+      - dayumentor_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dayumentor} -d ${POSTGRES_DB:-dayumentor}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: dayumentor-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-dayumentor}:${POSTGRES_PASSWORD:-ChangeMe_Dayu2026}@postgres:5432/${POSTGRES_DB:-dayumentor}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace-with-32byte-random-secret}
+      CREDENTIAL_FERNET_KEY: ${CREDENTIAL_FERNET_KEY:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8088}
+      INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-admin}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-Dayu@2026Admin}
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: dayumentor-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8088:80"
+
+volumes:
+  dayumentor_pgdata:

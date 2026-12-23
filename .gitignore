@@ -1,0 +1,44 @@
+# 河海大学大禹学院本科生导师抽签系统（DayuMentor）
+
+# 隐私与数据安全红线：严禁提交真实学生名单、真实导师Excel或环境变量密钥
+.env
+.env.local
+.env.*.local
+data/real/
+*导师分配*.xlsx
+*.xls
+*.csv
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+backups/
+*.sql
+*.dump
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+tmp/
+screenshots/

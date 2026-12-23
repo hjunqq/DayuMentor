@@ -1,0 +1,279 @@
+:root {
+  --hhu-navy: #0b2e59;
+  --hhu-navy-dark: #061b36;
+  --hhu-navy-soft: #133f73;
+  --hhu-cyan: #0e6ba8;
+  --hhu-cyan-bright: #38bdf8;
+  --hhu-cyan-hover: #0a568a;
+  --hhu-cyan-tint: #edf5fa;
+  --hhu-gold: #c9a661;
+  --hhu-gold-light: #f0dfa8;
+  --hhu-gold-deep: #9c7938;
+  --bg-page: #f2f5f9;
+  --bg-card: #ffffff;
+  --border-color: #dce3ec;
+  --border-subtle: #edf1f6;
+  --text-primary: #162233;
+  --text-secondary: #4e5d70;
+  --text-muted: #78869a;
+  --success: #15803d;
+  --success-bg: #eef9f2;
+  --warning: #a16207;
+  --warning-bg: #fdf6e7;
+  --danger: #b42318;
+  --danger-bg: #fef3f2;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --shadow-sm: 0 2px 6px rgba(11, 46, 89, 0.05);
+  --shadow-md: 0 8px 24px rgba(11, 46, 89, 0.1);
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+html.starlight-dark-bg,
+body.starlight-dark-bg {
+  background-color: #030b18 !important;
+}
+
+button, input, textarea, select {
+  font-family: inherit;
+}
+
+.water-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='160' height='48' viewBox='0 0 160 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 24 Q 40 12 80 24 T 160 24' fill='none' stroke='%230b2e59' stroke-opacity='0.035' stroke-width='1'/%3E%3Cpath d='M0 38 Q 40 26 80 38 T 160 38' fill='none' stroke='%230e6ba8' stroke-opacity='0.03' stroke-width='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+/* Element Plus 学术大气覆写 */
+.el-button--primary {
+  --el-button-bg-color: var(--hhu-navy);
+  --el-button-border-color: var(--hhu-navy);
+  --el-button-hover-bg-color: var(--hhu-navy-soft);
+  --el-button-hover-border-color: var(--hhu-navy-soft);
+  --el-button-active-bg-color: var(--hhu-navy-dark);
+  --el-button-active-border-color: var(--hhu-navy-dark);
+}
+
+.el-card {
+  --el-card-border-color: var(--border-color);
+  --el-card-border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm) !important;
+}
+
+.el-table th.el-table__cell {
+  background-color: #f1f5fa !important;
+  color: #1f334b !important;
+  font-weight: 600;
+}
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.page-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--hhu-navy);
+  margin: 0;
+  letter-spacing: 0.3px;
+}
+
+.page-subtitle {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.sim-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #925400;
+  background-color: #fef6e4;
+  border: 1px solid #efd39a;
+  border-radius: 4px;
+  line-height: 1.35;
+}
+
+.sim-badge-dark {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #f5df9e;
+  background: rgba(201, 166, 97, 0.16);
+  border: 1px solid rgba(229, 199, 130, 0.4);
+  border-radius: 999px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* 学生移动端深海星澜沉浸容器 */
+.luxury-mobile-shell {
+  min-height: 100vh;
+  max-width: 480px;
+  margin: 0 auto;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  color: #f1f5f9;
+}
+
+.luxury-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(5, 17, 36, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid rgba(229, 199, 130, 0.18);
+}
+
+.luxury-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.logo-tray {
+  background: rgba(255, 255, 255, 0.94);
+  padding: 3px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+.logo-tray img {
+  height: 22px;
+  width: auto;
+  display: block;
+}
+
+.gold-divider {
+  width: 1px;
+  height: 16px;
+  background: linear-gradient(180deg, transparent, rgba(229, 199, 130, 0.75), transparent);
+  flex-shrink: 0;
+}
+
+.luxury-college {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  background: linear-gradient(90deg, #ffffff 0%, #f0dfa8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  white-space: nowrap;
+}
+
+.glass-pill-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(229, 199, 130, 0.32);
+  color: #e2e8f0;
+  font-size: 12px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.glass-pill-btn:hover {
+  background: rgba(229, 199, 130, 0.18);
+  color: #f8e8b8;
+}
+
+/* 鎏金流光主按钮 */
+.gold-shimmer-btn {
+  position: relative;
+  overflow: hidden;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(115deg, #b89143 0%, #e5c782 48%, #c9a14e 100%);
+  color: #061529;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(201, 166, 97, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  transition: transform 0.18s ease, box-shadow 0.2s ease;
+}
+
+.gold-shimmer-btn::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -85%;
+  width: 55%;
+  height: 100%;
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, 0.55) 50%, transparent 100%);
+  transform: skewX(-20deg);
+  animation: btnShimmer 3.6s ease-in-out infinite;
+}
+
+.gold-shimmer-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(201, 166, 97, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.gold-shimmer-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.gold-shimmer-btn:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.gold-shimmer-btn:disabled::after {
+  animation: none;
+}
+
+@keyframes btnShimmer {
+  0% { left: -85%; }
+  40%, 100% { left: 145%; }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
