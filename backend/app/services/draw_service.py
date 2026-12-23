@@ -99,14 +99,15 @@ def sync_student_tasks_on_major_change(db: Session, student: Student, new_major_
             StudentDirectionTask.student_id == student.id,
         )
     ).all()
-    for t in old_tasks:
-        if t.direction_id not in new_dir_ids:
-            if t.completed_count > 0:
-                raise BusinessError(
-                    f"学生 {student.student_no} 在原专业方向已有抽签记录，不可直接变更专业",
-                    400,
-                )
-            db.delete(t)
+    to_delete = [t for t in old_tasks if t.direction_id not in new_dir_ids]
+    # 先全量校验，再执行删除，杜绝抛出异常后 session 中残留部分删除
+    if any(t.completed_count > 0 for t in to_delete):
+        raise BusinessError(
+            f"学生 {student.student_no} 在原专业方向已有抽签记录，不可直接变更专业",
+            400,
+        )
+    for t in to_delete:
+        db.delete(t)
     student.major_id = new_major_id
     db.flush()
     ensure_student_default_tasks(db, student)

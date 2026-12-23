@@ -172,20 +172,43 @@ async function doAction(action: string, label: string) {
 }
 
 async function doMakeup() {
-  await loadMakeupPreview()
-  if (!makeupPreview.value?.can_execute) {
-    ElMessage.warning(makeupPreview.value?.reason || '当前不满足统一随机补抽条件')
+  const aid = auth.currentActivityId
+  const aname = currentAct.value?.name || `#${aid}`
+  if (!aid) return
+  let preview: any = null
+  try {
+    const { data } = await adminApi.get(`/admin/activities/${aid}/makeup-draw/preview`)
+    preview = data
+    if (auth.currentActivityId === aid) {
+      makeupPreview.value = data
+    }
+  } catch (err) {
+    ElMessage.error(extractErrorMessage(err))
+    return
+  }
+  if (auth.currentActivityId !== aid || !preview || preview.activity_id !== aid) {
+    ElMessage.warning('活动已切换，请确认目标场次后重新点击补抽')
+    return
+  }
+  if (!preview.can_execute) {
+    ElMessage.warning(preview.reason || '当前不满足统一随机补抽条件')
     return
   }
   await ElMessageBox.confirm(
-    `将对当前尚未完成抽签的 ${makeupPreview.value.pending_students} 名学生统一执行随机补抽（共 ${makeupPreview.value.pending_draws} 次抽签，执行后不可撤销），是否继续？`,
+    `将对「${aname}」（ID: ${aid}）当前尚未完成抽签的 ${preview.pending_students} 名学生统一执行随机补抽（共 ${preview.pending_draws} 次抽签，执行后不可撤销），是否继续？`,
     '统一随机补抽确认',
     { type: 'warning', confirmButtonText: '确认补抽', cancelButtonText: '取消' }
   )
+  if (auth.currentActivityId !== aid) {
+    ElMessage.warning('活动已切换，已中止补抽操作')
+    return
+  }
   try {
-    const { data } = await adminApi.post(`/admin/activities/${auth.currentActivityId}/makeup-draw`)
-    makeupResult.value = data
-    ElMessage.success(`补抽完成，共 ${data.drawn_count} 次`)
+    const { data } = await adminApi.post(`/admin/activities/${aid}/makeup-draw`)
+    if (auth.currentActivityId === aid) {
+      makeupResult.value = data
+    }
+    ElMessage.success(`「${aname}」补抽完成，共 ${data.drawn_count} 次`)
     await loadMakeupPreview()
   } catch (err) {
     ElMessage.error(extractErrorMessage(err))
