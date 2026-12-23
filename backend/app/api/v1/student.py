@@ -176,6 +176,7 @@ def student_draw(
             student_id=student.id,
             direction_id=body.direction_id,
             idempotency_key=body.idempotency_key,
+            expected_seq=body.expected_seq,
             request_id=get_request_id(request),
             client_ip=get_client_ip(request),
             user_agent=request.headers.get("user-agent", ""),

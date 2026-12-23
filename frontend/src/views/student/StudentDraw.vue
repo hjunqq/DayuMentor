@@ -669,23 +669,30 @@ async function startDraw() {
     const { data } = await studentApi.post('/student/draw', {
       direction_id: dirId,
       idempotency_key: idemKey,
+      expected_seq: seq,
     })
     revealedResult.value = data
     clearIdempotencyKey(actId, dirId, seq)
 
-    // 立即乐观同步本方向进度与记录，并在动画播放期间并发拉取服务端最新完整快照，杜绝揭晓瞬间按钮文案闪烁
-    if (detail.value?.direction) {
-      const dObj = detail.value.direction
-      const completedCnt = Number(data.direction_completed_count ?? dObj.completed_count + 1)
-      const remainingCnt = Number(data.direction_remaining_count ?? Math.max(0, dObj.required_count - completedCnt))
-      dObj.completed_count = completedCnt
-      dObj.remaining_count = remainingCnt
-      dObj.is_completed = remainingCnt <= 0
-      if (Array.isArray(dObj.records) && !dObj.records.some((r: any) => r.record_id === data.record_id)) {
-        dObj.records.push(data)
+    // 动画播放期间并发拉取服务端最新快照，但不提前写入页面历史栏，待揭晓瞬间再同步展示
+    const latestPromise = studentApi.get(`/student/me/directions/${dirId}`).catch(() => null)
+    const applyRevealedDetail = (latestData: any) => {
+      if (latestData) {
+        detail.value = latestData
+        return
+      }
+      if (detail.value?.direction) {
+        const dObj = detail.value.direction
+        const completedCnt = Number(data.direction_completed_count ?? dObj.completed_count + 1)
+        const remainingCnt = Number(data.direction_remaining_count ?? Math.max(0, dObj.required_count - completedCnt))
+        dObj.completed_count = completedCnt
+        dObj.remaining_count = remainingCnt
+        dObj.is_completed = remainingCnt <= 0
+        if (Array.isArray(dObj.records) && !dObj.records.some((r: any) => r.record_id === data.record_id)) {
+          dObj.records.push(data)
+        }
       }
     }
-    const latestPromise = studentApi.get(`/student/me/directions/${dirId}`).catch(() => null)
 
     if (isFormal.value) {
       // 保障极速网络下也能呈现完整的蓄势凝光仪式感（总时长约 1.8~2.1s）
@@ -698,7 +705,7 @@ async function startDraw() {
       launchLuxuryConfetti()
       await new Promise((resolve) => setTimeout(resolve, 1080))
       const latestRes = await latestPromise
-      if (latestRes?.data) detail.value = latestRes.data
+      applyRevealedDetail(latestRes?.data)
       stage.value = 'revealed'
       sealTimer = window.setTimeout(() => {
         sealStamped.value = true
@@ -708,7 +715,7 @@ async function startDraw() {
       setTimeout(() => launchGoldConfetti(), 360)
       await new Promise((resolve) => setTimeout(resolve, 1800))
       const latestRes = await latestPromise
-      if (latestRes?.data) detail.value = latestRes.data
+      applyRevealedDetail(latestRes?.data)
       stage.value = 'revealed'
     }
   } catch (err: any) {
@@ -716,8 +723,11 @@ async function startDraw() {
       const { data: check } = await studentApi.get(`/student/me/directions/${dirId}`)
       if (check.direction.completed_count >= seq) {
         detail.value = check
+        const matched = Array.isArray(check.direction.records)
+          ? check.direction.records.find((r: any) => r.draw_seq === seq)
+          : null
         revealedResult.value = {
-          ...check.direction.records[check.direction.records.length - 1],
+          ...(matched || check.direction.records[check.direction.records.length - 1]),
           idempotent_replay: true,
         }
         clearIdempotencyKey(actId, dirId, seq)

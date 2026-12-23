@@ -182,7 +182,9 @@ async def test_240_concurrent_clients_all_scenarios():
                     bad = [x for x in wave_res if x.status_code not in (200, 409)]
                     assert not bad, f"存在意外错误响应: {[(b.status_code, b.text) for b in bad[:5]]}"
 
-                # 场景 7：剩余 3 名学生由管理员执行截止后统一随机补抽
+                # 场景 7：活动结束后剩余 3 名学生由管理员执行截止后统一随机补抽（B3）
+                er = await client.post(f"/api/v1/admin/activities/{act_id}/end", headers=admin_headers)
+                assert er.status_code == 200
                 mk = await client.post(f"/api/v1/admin/activities/{act_id}/makeup-draw", headers=admin_headers)
                 assert mk.status_code == 200
                 assert mk.json()["error_count"] == 0

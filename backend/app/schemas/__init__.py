@@ -22,6 +22,7 @@ class StudentLoginRequest(BaseModel):
 class StudentDrawRequest(BaseModel):
     direction_id: int
     idempotency_key: str = Field(..., min_length=6, max_length=128)
+    expected_seq: int | None = Field(default=None, ge=1, le=20)
 
 
 class ActivityCreateRequest(BaseModel):

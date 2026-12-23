@@ -4,7 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import bearer_scheme, get_client_ip, get_current_admin, get_request_id
+from app.api.deps import (
+    _decode_token_from_creds,
+    assert_student_activity_valid,
+    bearer_scheme,
+    get_client_ip,
+    get_current_admin,
+    get_request_id,
+)
 from app.api.v1.public import _resolve_public_activity
 from app.core.config import settings
 from app.core.database import get_db
@@ -200,19 +207,18 @@ def student_login(body: StudentLoginRequest, request: Request, db: Session = Dep
 
 @router.get("/me")
 def get_me(creds=Depends(bearer_scheme), db: Session = Depends(get_db)):
-    if not creds:
-        raise HTTPException(status_code=401, detail="未登录")
-    payload = decode_access_token(creds.credentials)
+    payload = _decode_token_from_creds(creds)
     role = payload.get("role")
     if role == "admin":
         admin = db.get(Admin, int(payload["sub"]))
-        if not admin:
-            raise HTTPException(status_code=401, detail="账号不存在")
+        if not admin or not admin.is_active:
+            raise HTTPException(status_code=401, detail="账号不存在或已停用")
         return {"role": "admin", "user": {"id": admin.id, "username": admin.username, "display_name": admin.display_name}}
     if role == "student":
         st = db.get(Student, int(payload["sub"]))
-        if not st:
-            raise HTTPException(status_code=401, detail="账号不存在")
+        if not st or not st.is_active:
+            raise HTTPException(status_code=401, detail="账号不存在或已停用")
+        assert_student_activity_valid(db, st)
         maj = db.get(Major, st.major_id)
         return {
             "role": "student",

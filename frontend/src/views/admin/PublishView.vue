@@ -46,7 +46,7 @@
           一键切换为正式抽签（归档预演）
         </el-button>
         <el-button
-          v-if="currentAct && (currentAct.status === 'DRAFT' || currentAct.status === 'READY')"
+          v-if="currentAct && currentAct.is_demo && (currentAct.status === 'DRAFT' || currentAct.status === 'READY')"
           type="primary"
           :disabled="!check.can_publish"
           @click="doPublish"
@@ -65,9 +65,16 @@
       <p style="font-size:13px; color:var(--text-secondary); margin-top:0;">
         说明：系统对所有尚未完成规定抽签次数的学生，沿用同一剩余签池与完全相同的安全随机算法执行补抽；补抽记录明确标记来源为「管理员补抽」，并写入审计日志。不允许指定任何导师。
       </p>
+      <div
+        v-if="makeupPreview"
+        style="margin-bottom:12px; padding:10px 12px; border-radius:6px; background:var(--surface-muted, #f4f6f9); font-size:13px; color:var(--text-primary);"
+      >
+        待补抽学生 <strong>{{ makeupPreview.pending_students }}</strong> 人，合计待补抽 <strong>{{ makeupPreview.pending_draws }}</strong> 次
+        <span style="color:var(--text-secondary);"> · {{ makeupPreview.reason }}</span>
+      </div>
       <el-button
         type="primary"
-        :disabled="!currentAct || !['ACTIVE', 'PAUSED', 'ENDED'].includes(currentAct.status)"
+        :disabled="!makeupPreview?.can_execute"
         @click="doMakeup"
       >
         执行统一随机补抽
@@ -88,7 +95,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi, extractErrorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
@@ -96,9 +103,21 @@ import QrPosterDialog from '@/components/QrPosterDialog.vue'
 
 const auth = useAuthStore()
 const check = ref<any>(null)
+const makeupPreview = ref<any>(null)
 const makeupResult = ref<any>(null)
 const qrDialog = ref(false)
 const currentAct = computed(() => auth.activities.find((a) => a.id === auth.currentActivityId) || null)
+
+async function loadMakeupPreview() {
+  if (!auth.currentActivityId) return
+  try {
+    const { data } = await adminApi.get(`/admin/activities/${auth.currentActivityId}/makeup-draw/preview`)
+    makeupPreview.value = data
+  } catch (err) {
+    makeupPreview.value = null
+    ElMessage.error(extractErrorMessage(err))
+  }
+}
 
 async function runPrecheck() {
   if (!auth.currentActivityId) return
@@ -108,6 +127,7 @@ async function runPrecheck() {
   } catch (err) {
     ElMessage.error(extractErrorMessage(err))
   }
+  await loadMakeupPreview()
 }
 
 async function doActivateFormal() {
@@ -145,21 +165,37 @@ async function doAction(action: string, label: string) {
     await adminApi.post(`/admin/activities/${auth.currentActivityId}/${action}`)
     ElMessage.success(`${label}成功`)
     await auth.fetchActivities()
+    await loadMakeupPreview()
   } catch (err) {
     ElMessage.error(extractErrorMessage(err))
   }
 }
 
 async function doMakeup() {
-  await ElMessageBox.confirm('将对当前所有未完成抽签的学生统一执行随机补抽（不可撤销），是否继续？', '统一随机补抽确认', { type: 'warning' })
+  await loadMakeupPreview()
+  if (!makeupPreview.value?.can_execute) {
+    ElMessage.warning(makeupPreview.value?.reason || '当前不满足统一随机补抽条件')
+    return
+  }
+  await ElMessageBox.confirm(
+    `将对当前尚未完成抽签的 ${makeupPreview.value.pending_students} 名学生统一执行随机补抽（共 ${makeupPreview.value.pending_draws} 次抽签，执行后不可撤销），是否继续？`,
+    '统一随机补抽确认',
+    { type: 'warning', confirmButtonText: '确认补抽', cancelButtonText: '取消' }
+  )
   try {
     const { data } = await adminApi.post(`/admin/activities/${auth.currentActivityId}/makeup-draw`)
     makeupResult.value = data
     ElMessage.success(`补抽完成，共 ${data.drawn_count} 次`)
+    await loadMakeupPreview()
   } catch (err) {
     ElMessage.error(extractErrorMessage(err))
   }
 }
+
+watch(() => auth.currentActivityId, () => {
+  makeupResult.value = null
+  runPrecheck()
+})
 
 onMounted(runPrecheck)
 </script>

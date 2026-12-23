@@ -48,6 +48,7 @@ from app.services.draw_service import (
     ensure_student_default_tasks,
     invalidate_activity_pools,
     sync_major_tasks,
+    sync_student_tasks_on_major_change,
 )
 from app.services.excel_service import (
     build_mentor_template_bytes,
@@ -517,7 +518,12 @@ def update_student(
     if not st:
         raise HTTPException(status_code=404, detail="学生不存在")
     _check_unlocked(db, st.activity_id)
-    for field in ("major_id", "name", "class_name", "is_active"):
+    if body.major_id is not None and body.major_id != st.major_id:
+        try:
+            sync_student_tasks_on_major_change(db, st, body.major_id)
+        except BusinessError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    for field in ("name", "class_name", "is_active"):
         v = getattr(body, field)
         if v is not None:
             setattr(st, field, v)

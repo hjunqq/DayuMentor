@@ -134,10 +134,17 @@ def run_activity_precheck(db: Session, activity_id: int) -> dict[str, Any]:
         if not s_tasks:
             task_issues.append(f"学生 {s.student_no} 尚未生成任何方向抽签任务")
             continue
+        maj = major_map.get(s.major_id)
         expected_dirs = {md.direction_id for md in md_by_major.get(s.major_id, []) if md.direction_id in dir_map}
+        allowed_dirs = set(expected_dirs)
+        if maj and maj.extra_quota_count > 0 and maj.extra_quota_direction_id and maj.extra_quota_direction_id in dir_map:
+            allowed_dirs.add(maj.extra_quota_direction_id)
         actual_dirs = {t.direction_id for t in s_tasks if t.required_count > 0}
         if expected_dirs and not expected_dirs.issubset(actual_dirs):
             task_issues.append(f"学生 {s.student_no} 缺少所属专业配置的方向任务")
+        extra_dirs = actual_dirs - allowed_dirs
+        if extra_dirs:
+            task_issues.append(f"学生 {s.student_no} 存在超出所属专业配置的方向任务")
 
     for maj in majors:
         if maj.extra_quota_count > 0 and maj.extra_quota_direction_id:

@@ -3,13 +3,61 @@ import axios from 'axios'
 export const STUDENT_TOKEN_KEY = 'dayumentor_student_token'
 export const ADMIN_TOKEN_KEY = 'dayumentor_admin_token'
 
+function parseJwtSub(token: string | null): string {
+  if (!token) return ''
+  try {
+    const parts = token.split('.')
+    if (parts.length < 2) return ''
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const json = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    )
+    const payload = JSON.parse(json)
+    return payload?.sub ? String(payload.sub) : ''
+  } catch {
+    return ''
+  }
+}
+
+let boundStudentSub = parseJwtSub(localStorage.getItem(STUDENT_TOKEN_KEY))
+
+export function bindCurrentStudentToken(token: string | null) {
+  boundStudentSub = parseJwtSub(token)
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== STUDENT_TOKEN_KEY) return
+    const nextSub = parseJwtSub(e.newValue)
+    if (boundStudentSub && nextSub !== boundStudentSub) {
+      if (!window.location.pathname.startsWith('/admin')) {
+        window.location.href = nextSub ? '/' : '/login'
+      }
+    }
+  })
+}
+
 export const studentApi = axios.create({
   baseURL: '/api/v1',
   timeout: 20000,
 })
 
 studentApi.interceptors.request.use((config) => {
+  const isLoginReq = config.url?.includes('/auth/student/login')
   const token = localStorage.getItem(STUDENT_TOKEN_KEY)
+  if (!isLoginReq) {
+    const currentSub = parseJwtSub(token)
+    if (boundStudentSub && currentSub && currentSub !== boundStudentSub) {
+      window.location.href = '/'
+      return Promise.reject(new axios.Cancel('检测到学生账号已切换，正在刷新页面'))
+    }
+    if (!boundStudentSub && currentSub) {
+      boundStudentSub = currentSub
+    }
+  }
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -21,6 +69,7 @@ studentApi.interceptors.response.use(
   (err) => {
     if (err?.response?.status === 401 && !err?.config?.url?.includes('/auth/student/login')) {
       localStorage.removeItem(STUDENT_TOKEN_KEY)
+      bindCurrentStudentToken(null)
       if (!window.location.pathname.startsWith('/login')) {
         window.location.href = '/login'
       }

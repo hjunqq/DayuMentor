@@ -15,7 +15,7 @@ def _build_engine():
         engine_kwargs.update(
             {
                 "pool_size": 20,
-                "max_overflow": 40,
+                "max_overflow": 20,
                 "pool_timeout": 30,
                 "pool_recycle": 1800,
             }

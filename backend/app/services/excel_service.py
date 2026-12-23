@@ -1,5 +1,5 @@
 """Excel 导入与学术公文级排版导出服务。"""
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from html.parser import HTMLParser
 import io
@@ -22,7 +22,22 @@ from app.models.entities import (
     Student,
     StudentDirectionTask,
 )
-from app.services.draw_service import ensure_student_default_tasks, invalidate_activity_pools
+from app.services.draw_service import (
+    BusinessError,
+    ensure_student_default_tasks,
+    invalidate_activity_pools,
+    sync_student_tasks_on_major_change,
+)
+
+_CN_TZ = timezone(timedelta(hours=8))
+
+
+def _fmt_cn_time(dt: datetime | None = None) -> str:
+    if dt is None:
+        return datetime.now(_CN_TZ).strftime("%Y-%m-%d %H:%M:%S")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(_CN_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 # 统一公文级表格样式
 NAVY = "0B2E59"
@@ -769,14 +784,20 @@ def import_students_excel(
         )
         if existing:
             action_label = "更新"
+            if existing.major_id != major.id:
+                try:
+                    sync_student_tasks_on_major_change(db, existing, major.id)
+                except BusinessError as exc:
+                    errors.append(f"第{row_num}行：{exc.message}")
+                    continue
+            else:
+                ensure_student_default_tasks(db, existing)
             existing.name = name
-            existing.major_id = major.id
             existing.class_name = cls_name
             if raw_code:
                 existing.access_code_hash = hash_access_code(raw_code)
                 existing.access_code_cipher = encrypt_access_code(raw_code)
             existing.is_simulated = is_simulated
-            ensure_student_default_tasks(db, existing)
             updated += 1
         else:
             action_label = "新增"
@@ -845,7 +866,7 @@ def export_student_codes_excel(db: Session, activity: Activity) -> bytes:
     _style_sheet(
         ws,
         f"{activity.name} — 学生登录凭证分发单",
-        f"导出时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  |  总人数：{len(rows)}  |  请妥善保管并按学生本人私密分发，严禁公开张贴。",
+        f"导出时间：{_fmt_cn_time()}  |  总人数：{len(rows)}  |  请妥善保管并按学生本人私密分发，严禁公开张贴。",
         headers,
         rows,
         landscape=False,
@@ -856,7 +877,7 @@ def export_student_codes_excel(db: Session, activity: Activity) -> bytes:
 
 def export_report_excel(db: Session, activity: Activity, report_type: str) -> tuple[str, bytes]:
     """生成 6 大公文级排版结果报表。"""
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = _fmt_cn_time()
     majors = db.scalars(
         select(Major).where(Major.activity_id == activity.id).order_by(Major.sort_order, Major.id)
     ).all()
@@ -1014,7 +1035,7 @@ def export_report_excel(db: Session, activity: Activity, report_type: str) -> tu
             mt = mentor_map.get(rec.mentor_id)
             rows.append([
                 i,
-                rec.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+                _fmt_cn_time(rec.created_at),
                 st.student_no if st else "",
                 st.name if st else "",
                 major_map[rec.major_id].name if rec.major_id in major_map else "",

@@ -36,6 +36,7 @@ from app.services.audit_service import log_audit
 from app.services.draw_service import (
     BusinessError,
     generate_pools_for_activity,
+    get_makeup_draw_preview,
     perform_admin_makeup_draw,
 )
 from app.services.excel_service import export_report_excel
@@ -473,7 +474,18 @@ def publish_activity(
     admin: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    act = _get_activity_or_404(db, activity_id)
+    is_pg = db.get_bind().dialect.name == "postgresql"
+    act_stmt = select(Activity).where(Activity.id == activity_id)
+    if is_pg:
+        act_stmt = act_stmt.with_for_update()
+    act = db.scalar(act_stmt)
+    if not act:
+        raise HTTPException(status_code=404, detail="活动不存在")
+    if not act.is_demo:
+        raise HTTPException(
+            status_code=400,
+            detail="正式活动请使用「一键切换为正式抽签（归档预演）」接口发布，以确保预演场同步归档并隔离旧凭证",
+        )
     if act.status not in (ActivityStatus.DRAFT, ActivityStatus.READY):
         raise HTTPException(status_code=400, detail=f"当前状态 {act.status.value} 不可执行发布")
 
@@ -547,7 +559,13 @@ def activate_formal_activity(
     db: Session = Depends(get_db),
 ):
     """一键切换为正式抽签场：校验预检查通过后，自动归档所有运行中/已结束的预演场，并正式发布目标活动。"""
-    act = _get_activity_or_404(db, activity_id)
+    is_pg = db.get_bind().dialect.name == "postgresql"
+    act_stmt = select(Activity).where(Activity.id == activity_id)
+    if is_pg:
+        act_stmt = act_stmt.with_for_update()
+    act = db.scalar(act_stmt)
+    if not act:
+        raise HTTPException(status_code=404, detail="活动不存在")
     if act.is_demo:
         raise HTTPException(status_code=400, detail="演示/预演活动不可作为正式场次一键切换")
     if act.status not in (ActivityStatus.DRAFT, ActivityStatus.READY):
@@ -561,13 +579,14 @@ def activate_formal_activity(
 
     # 自动归档所有旧的演示/预演场次（完整保留预演记录但前台彻底切换）
     archived_ids: list[int] = []
-    demo_acts = db.scalars(
-        select(Activity).where(
-            Activity.is_demo.is_(True),
-            Activity.id != act.id,
-            Activity.status.in_((ActivityStatus.ACTIVE, ActivityStatus.PAUSED, ActivityStatus.ENDED)),
-        )
-    ).all()
+    demo_stmt = select(Activity).where(
+        Activity.is_demo.is_(True),
+        Activity.id != act.id,
+        Activity.status.in_((ActivityStatus.ACTIVE, ActivityStatus.PAUSED, ActivityStatus.ENDED)),
+    )
+    if is_pg:
+        demo_stmt = demo_stmt.with_for_update()
+    demo_acts = db.scalars(demo_stmt).all()
     for da in demo_acts:
         da.status = ActivityStatus.ARCHIVED
         archived_ids.append(da.id)
@@ -615,6 +634,18 @@ def end_activity(activity_id: int, request: Request, admin: Admin = Depends(get_
 @router.post("/activities/{activity_id}/archive")
 def archive_activity(activity_id: int, request: Request, admin: Admin = Depends(get_current_admin), db: Session = Depends(get_db)):
     return _transition_status(db, request, admin, activity_id, (ActivityStatus.ENDED, ActivityStatus.DRAFT, ActivityStatus.READY), ActivityStatus.ARCHIVED, "ACTIVITY_ARCHIVE")
+
+
+@router.get("/activities/{activity_id}/makeup-draw/preview")
+def makeup_draw_preview(
+    activity_id: int,
+    _admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        return get_makeup_draw_preview(db, activity_id)
+    except BusinessError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
 
 @router.post("/activities/{activity_id}/makeup-draw")

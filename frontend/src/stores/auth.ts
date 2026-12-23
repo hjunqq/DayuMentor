@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { ADMIN_TOKEN_KEY, STUDENT_TOKEN_KEY, adminApi } from '@/api/http'
+import { ADMIN_TOKEN_KEY, STUDENT_TOKEN_KEY, adminApi, bindCurrentStudentToken } from '@/api/http'
 
 export const useAuthStore = defineStore('auth', () => {
   const studentToken = ref<string>(localStorage.getItem(STUDENT_TOKEN_KEY) || '')
@@ -18,6 +18,7 @@ export const useAuthStore = defineStore('auth', () => {
     } else {
       localStorage.removeItem(STUDENT_TOKEN_KEY)
     }
+    bindCurrentStudentToken(token || null)
   }
 
   function setAdminSession(token: string, user: any) {

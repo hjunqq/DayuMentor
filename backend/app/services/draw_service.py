@@ -77,6 +77,41 @@ def ensure_student_default_tasks(db: Session, student: Student) -> None:
     db.flush()
 
 
+def sync_student_tasks_on_major_change(db: Session, student: Student, new_major_id: int) -> None:
+    """转专业时同步学生方向任务：存在旧方向已完成记录则拦截；清理 completed_count=0 的旧任务后重建默认任务。"""
+    new_major = db.get(Major, new_major_id)
+    if not new_major or new_major.activity_id != student.activity_id:
+        raise BusinessError("目标专业不存在或不属于当前活动", 400)
+    new_dir_ids = set(
+        db.scalars(
+            select(MajorDirection.direction_id).where(
+                MajorDirection.activity_id == student.activity_id,
+                MajorDirection.major_id == new_major_id,
+            )
+        ).all()
+    )
+    if new_major.extra_quota_count > 0 and new_major.extra_quota_direction_id:
+        new_dir_ids.add(new_major.extra_quota_direction_id)
+
+    old_tasks = db.scalars(
+        select(StudentDirectionTask).where(
+            StudentDirectionTask.activity_id == student.activity_id,
+            StudentDirectionTask.student_id == student.id,
+        )
+    ).all()
+    for t in old_tasks:
+        if t.direction_id not in new_dir_ids:
+            if t.completed_count > 0:
+                raise BusinessError(
+                    f"学生 {student.student_no} 在原专业方向已有抽签记录，不可直接变更专业",
+                    400,
+                )
+            db.delete(t)
+    student.major_id = new_major_id
+    db.flush()
+    ensure_student_default_tasks(db, student)
+
+
 def sync_major_tasks(db: Session, major: Major) -> None:
     """当专业-方向配置变更且活动未锁定时，同步该专业所有学生的默认抽签任务。"""
     mds = db.scalars(
@@ -718,6 +753,54 @@ def _format_draw_result(
     }
 
 
+def _is_makeup_time_eligible(activity: Activity, now=None) -> bool:
+    """统一随机补抽仅允许在活动已结束（ENDED）或已过截止时间后执行（B3）。"""
+    if activity.status == ActivityStatus.ENDED:
+        return True
+    if activity.status in (ActivityStatus.ACTIVE, ActivityStatus.PAUSED) and activity.end_at is not None:
+        return (now or utcnow()) > ensure_utc(activity.end_at)
+    return False
+
+
+def get_makeup_draw_preview(db: Session, activity_id: int) -> dict[str, Any]:
+    """查询统一随机补抽的可用性与待补抽人数/签数预览（B3）。"""
+    activity = db.get(Activity, activity_id)
+    if not activity:
+        raise BusinessError("活动不存在", 404)
+    rows = db.execute(
+        select(
+            StudentDirectionTask.student_id,
+            StudentDirectionTask.required_count - StudentDirectionTask.completed_count,
+        )
+        .join(Student, Student.id == StudentDirectionTask.student_id)
+        .where(
+            StudentDirectionTask.activity_id == activity_id,
+            Student.is_active.is_(True),
+            StudentDirectionTask.completed_count < StudentDirectionTask.required_count,
+        )
+    ).all()
+    pending_students = len({r[0] for r in rows if r[1] > 0})
+    pending_draws = sum(int(r[1]) for r in rows if r[1] > 0)
+    time_eligible = _is_makeup_time_eligible(activity)
+    can_execute = bool(time_eligible and pending_draws > 0)
+    if not time_eligible:
+        reason = "统一随机补抽仅允许在活动已结束（ENDED）或已过截止时间后执行"
+    elif pending_draws == 0:
+        reason = "当前所有启用学生均已完成抽签，无需补抽"
+    else:
+        reason = "满足截止后统一随机补抽条件"
+    return {
+        "activity_id": activity_id,
+        "status": activity.status.value,
+        "end_at": activity.end_at.isoformat() if activity.end_at else None,
+        "time_eligible": time_eligible,
+        "can_execute": can_execute,
+        "reason": reason,
+        "pending_students": pending_students,
+        "pending_draws": pending_draws,
+    }
+
+
 def _execute_draw_in_current_tx(
     db: Session,
     *,
@@ -732,13 +815,14 @@ def _execute_draw_in_current_tx(
     client_ip: str = "",
     user_agent: str = "",
     ignore_time_window: bool = False,
+    expected_seq: int | None = None,
 ) -> dict[str, Any]:
     """在当前数据库事务内执行一次原子抽签。调用方须负责 commit / rollback。"""
     student = db.get(Student, student_id)
     if not student or not student.is_active:
         raise BusinessError("学生账号不存在或已停用", 403)
 
-    # 1. 幂等快速回放
+    # 1. 幂等快速回放（拦截同键跨方向串用）
     existing = db.scalar(
         select(DrawRecord).where(
             DrawRecord.activity_id == student.activity_id,
@@ -747,6 +831,8 @@ def _execute_draw_in_current_tx(
         )
     )
     if existing:
+        if existing.direction_id != direction_id:
+            raise BusinessError("幂等请求编号已用于其他方向，请刷新页面重试", 409)
         direction = db.get(Direction, existing.direction_id)
         mentor = db.get(Mentor, existing.mentor_id)
         task = db.scalar(
@@ -777,9 +863,9 @@ def _execute_draw_in_current_tx(
             if end_at and now > end_at:
                 raise BusinessError("本次抽签已过截止时间", 403)
     else:
-        # 管理员补抽允许在 ACTIVE / PAUSED / ENDED 下执行
-        if activity.status not in (ActivityStatus.ACTIVE, ActivityStatus.PAUSED, ActivityStatus.ENDED):
-            raise BusinessError("仅进行中、已暂停或已结束的活动可执行补抽", 400)
+        # 管理员补抽仅允许在已结束（ENDED）或已过截止时间后执行（B3）
+        if not _is_makeup_time_eligible(activity):
+            raise BusinessError("统一随机补抽仅允许在活动已结束（ENDED）或已过截止时间后执行", 400)
 
     # 3. 固定锁顺序加行级排他锁：先 Direction，再 StudentDirectionTask
     #    PostgreSQL 下 FOR UPDATE 严格串行化该方向库存变更；SQLite 下通过 BEGIN IMMEDIATE 串行化写事务
@@ -808,7 +894,26 @@ def _execute_draw_in_current_tx(
     if not task or task.required_count <= 0:
         raise BusinessError("您无需参与该方向的抽签任务", 403)
 
-    # 锁后再查一次幂等键（防止同学生并发同 key 穿透）
+    # 锁内重读活动状态与时间窗，消除暂停/结束与排队请求间的竞态窗口
+    db.refresh(activity)
+    if source == DrawSource.STUDENT_ONLINE:
+        if activity.status == ActivityStatus.PAUSED:
+            raise BusinessError("活动当前已暂停，请等待教务管理员恢复后再试", 403)
+        if activity.status != ActivityStatus.ACTIVE:
+            raise BusinessError("当前活动未处于开放抽签状态", 403)
+        if not ignore_time_window:
+            now_locked = utcnow()
+            start_at = ensure_utc(activity.start_at)
+            end_at = ensure_utc(activity.end_at)
+            if start_at and now_locked < start_at:
+                raise BusinessError("抽签尚未开始，请在规定时间内参与", 403)
+            if end_at and now_locked > end_at:
+                raise BusinessError("本次抽签已过截止时间", 403)
+    else:
+        if not _is_makeup_time_eligible(activity):
+            raise BusinessError("统一随机补抽仅允许在活动已结束（ENDED）或已过截止时间后执行", 400)
+
+    # 锁后再查一次幂等键（防止同学生并发同 key 穿透，并拦截跨方向串用）
     existing = db.scalar(
         select(DrawRecord).where(
             DrawRecord.activity_id == activity.id,
@@ -817,13 +922,17 @@ def _execute_draw_in_current_tx(
         )
     )
     if existing:
+        if existing.direction_id != direction_id:
+            raise BusinessError("幂等请求编号已用于其他方向，请刷新页面重试", 409)
         mentor = db.get(Mentor, existing.mentor_id)
         assert mentor
         return _format_draw_result(db, existing, direction, mentor, task, idempotent_replay=True)
 
-    # 4. 校验剩余次数与库存
+    # 4. 校验剩余次数、可选预期序号与库存
     if task.completed_count >= task.required_count:
         raise BusinessError("您已完成本方向的全部抽签任务，不可重复抽取", 409)
+    if expected_seq is not None and task.completed_count + 1 != expected_seq:
+        raise BusinessError("检测到其他页面或设备已提交本次抽签，请刷新查看最新结果", 409)
     if direction.remaining_tickets_count <= 0:
         raise BusinessError("当前方向签池已无剩余名额，请联系管理员", 409)
 
@@ -938,7 +1047,13 @@ def _execute_draw_in_current_tx(
     db.add(rec)
     db.flush()
 
-    # 7. 更新学生全部完成时间
+    # 7. 更新学生全部完成时间（PG 下先锁 Student 行防止两方向同时完抽漏写 completed_all_at）
+    if is_pg:
+        locked_student = db.scalar(
+            select(Student).where(Student.id == student.id).with_for_update()
+        )
+        if locked_student:
+            student = locked_student
     all_tasks = db.scalars(
         select(StudentDirectionTask).where(StudentDirectionTask.student_id == student.id)
     ).all()
@@ -982,6 +1097,7 @@ def perform_student_draw(
     request_id: str,
     client_ip: str = "",
     user_agent: str = "",
+    expected_seq: int | None = None,
 ) -> dict[str, Any]:
     key = (idempotency_key or "").strip()
     if not key or len(key) < 6 or len(key) > 128:
@@ -1002,6 +1118,7 @@ def perform_student_draw(
                     request_id=request_id,
                     client_ip=client_ip,
                     user_agent=user_agent,
+                    expected_seq=expected_seq,
                 )
                 db.commit()
                 return result
@@ -1017,12 +1134,13 @@ def perform_student_draw(
             request_id=request_id,
             client_ip=client_ip,
             user_agent=user_agent,
+            expected_seq=expected_seq,
         )
         db.commit()
         return result
     except IntegrityError:
         db.rollback()
-        # 若并发触发相同 idempotency_key 唯一约束，重新查询并返回幂等结果
+        # 若并发触发相同 idempotency_key 唯一约束，重新查询并返回幂等结果（拦截跨方向串用）
         student = db.get(Student, student_id)
         if student:
             existing = db.scalar(
@@ -1033,6 +1151,8 @@ def perform_student_draw(
                 )
             )
             if existing:
+                if existing.direction_id != direction_id:
+                    raise BusinessError("幂等请求编号已用于其他方向，请刷新页面重试", 409)
                 direction = db.get(Direction, existing.direction_id)
                 mentor = db.get(Mentor, existing.mentor_id)
                 task = db.scalar(
@@ -1064,8 +1184,8 @@ def perform_admin_makeup_draw(
     activity = db.get(Activity, activity_id)
     if not activity:
         raise BusinessError("活动不存在", 404)
-    if activity.status not in (ActivityStatus.ACTIVE, ActivityStatus.PAUSED, ActivityStatus.ENDED):
-        raise BusinessError("仅进行中、已暂停或已结束的活动允许执行统一补抽")
+    if not _is_makeup_time_eligible(activity):
+        raise BusinessError("统一随机补抽仅允许在活动已结束（ENDED）或已过截止时间后执行", 400)
 
     pending_tasks = db.execute(
         select(StudentDirectionTask.student_id, StudentDirectionTask.direction_id, StudentDirectionTask.required_count - StudentDirectionTask.completed_count)

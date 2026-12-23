@@ -25,10 +25,10 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "*"
 
     # 登录频率限制配置（数据库共享表，多worker/重启依然生效）
-    LOGIN_MAX_ATTEMPTS_PER_ACCOUNT: int = 8
+    LOGIN_MAX_ATTEMPTS_PER_ACCOUNT: int = 5
     LOGIN_LOCK_MINUTES: int = 15
     LOGIN_IP_WINDOW_SECONDS: int = 60
-    LOGIN_IP_MAX_ATTEMPTS: int = 60
+    LOGIN_IP_MAX_ATTEMPTS: int = 300
 
     # 初始化管理员账号
     INITIAL_ADMIN_USERNAME: str = "admin"

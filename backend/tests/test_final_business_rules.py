@@ -77,13 +77,15 @@ def _setup_client():
 
 
 def _seed_v4_blank_activity(db, slug="v4-spec-test"):
-    admin = Admin(
-        username="v4admin",
-        password_hash=hash_password("V4Test@2026"),
-        display_name="V4测试员",
-        role="superadmin",
-    )
-    db.add(admin)
+    admin = db.scalar(select(Admin).where(Admin.username == "v4admin"))
+    if not admin:
+        admin = Admin(
+            username="v4admin",
+            password_hash=hash_password("V4Test@2026"),
+            display_name="V4测试员",
+            role="superadmin",
+        )
+        db.add(admin)
     act = Activity(name="V4专项测试活动", public_slug=slug, status=ActivityStatus.DRAFT, is_demo=True)
     db.add(act)
     db.flush()
@@ -217,8 +219,9 @@ def test_1_to_4_water98_real_env_import_and_group_constraints():
             g_cnt = Counter(m_map[t.mentor_id].sub_group for t in tks)
             assert dict(g_cnt) == {"1": 17, "2": 17}
 
-        # 发布并通过统一补抽完成全部 484 次，核验水利98与环境每生 1组+2组各 1 名
+        # 发布、结束并通过统一补抽完成全部 484 次，核验水利98与环境每生 1组+2组各 1 名（B3）
         assert client.post(f"/api/v1/admin/activities/{act_id}/publish", headers=hdr).status_code == 200
+        assert client.post(f"/api/v1/admin/activities/{act_id}/end", headers=hdr).status_code == 200
         mk = client.post(f"/api/v1/admin/activities/{act_id}/makeup-draw", headers=hdr)
         assert mk.status_code == 200 and mk.json()["drawn_count"] == 484 and mk.json()["error_count"] == 0
 
@@ -585,6 +588,180 @@ def test_14_emblem_qrcode_generation_and_api():
         assert data["qr_png_base64"].startswith("data:image/png;base64,")
         decoded = base64.b64decode(data["qr_png_base64"].split(",", 1)[1])
         assert Image.open(io.BytesIO(decoded)).size == (1000, 1000)
+    finally:
+        app.dependency_overrides.clear()
+        eng.dispose()
+
+
+def test_15_k682_review_fixes():
+    """K682 二轮修复专项回归：B1 阻断正式场普通发布与预演令牌失效、B3 截止/结束后才可补抽、B5 转专业清旧任务与预检查越界拦截、XFF 取末跳、跨方向幂等键拦截。"""
+    from starlette.requests import Request
+    from app.api.deps import get_client_ip
+    from app.core.security import create_access_token
+    from app.services.precheck_service import run_activity_precheck
+
+    eng, SessionCls, client = _setup_client()
+    try:
+        # 1. XFF 防伪造：必须取 Ingress 追加的最后一跳
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/auth/student/login",
+            "headers": [(b"x-forwarded-for", b"1.2.3.4, 10.42.0.1")],
+            "client": ("127.0.0.1", 12345),
+        }
+        assert get_client_ip(Request(scope)) == "10.42.0.1"
+        scope_real = {
+            **scope,
+            "headers": [(b"x-real-ip", b"192.168.10.9"), (b"x-forwarded-for", b"1.2.3.4, 10.42.0.1")],
+        }
+        assert get_client_ip(Request(scope_real)) == "192.168.10.9"
+
+        # 2. /auth/me 过期/非法 JWT 必须返回 401（而非 500）
+        assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer not.a.valid.jwt"}).status_code == 401
+
+        with SessionCls() as db:
+            # 预演场：水利类（3 方向）+ 环境工程（1 方向）
+            _, demo_act, demo_dirs, demo_majors = _seed_v4_blank_activity(db, "k682-demo")
+            demo_act.is_demo = True
+            # 正式场：仅启用环境工程测试 B1
+            _, formal_act, formal_dirs, formal_majors = _seed_v4_blank_activity(db, "k682-formal")
+            formal_act.is_demo = False
+            for d in formal_dirs.values():
+                d.is_enabled = d.code == "HJ"
+            for m in formal_majors.values():
+                m.is_enabled = m.code == "HJ"
+            for i in range(1, 3):
+                db.add(Mentor(activity_id=formal_act.id, direction_id=formal_dirs["HJ"].id, mentor_code=f"FM-{i}", name=f"正式环师{i}", college="环境院", title="教授", sub_group=str(i), min_students=1, max_students=2, weight=Decimal("1")))
+            st_f = Student(activity_id=formal_act.id, major_id=formal_majors["HJ"].id, student_no="K682F01", name="正式测试生", access_code_hash=hash_access_code("4321"), access_code_cipher=encrypt_access_code("4321"))
+            db.add(st_f)
+            db.flush()
+            ensure_student_default_tasks(db, st_f)
+
+            # 预演场补齐水文/水电/港航/环境导师各 2 名并导入 1 名水利类学生
+            for code, grp_list in (("SW", ["", ""]), ("SD", ["", ""]), ("GH", ["", ""]), ("HJ", ["1", "2"])):
+                for idx, g in enumerate(grp_list, start=1):
+                    db.add(Mentor(activity_id=demo_act.id, direction_id=demo_dirs[code].id, mentor_code=f"DM-{code}-{idx}", name=f"预演{code}{idx}", college="测试院", title="教授", sub_group=g, min_students=0, max_students=2, weight=Decimal("1")))
+            # 停用未配数据的其余专业与方向
+            for c, d in demo_dirs.items():
+                if c not in ("SW", "SD", "GH", "HJ"):
+                    d.is_enabled = False
+            for c, m in demo_majors.items():
+                if c not in ("SL", "HJ"):
+                    m.is_enabled = False
+            demo_id = demo_act.id
+            formal_id = formal_act.id
+            sw_dir_id = demo_dirs["SW"].id
+            sd_dir_id = demo_dirs["SD"].id
+            gh_dir_id = demo_dirs["GH"].id
+            hj_dir_id = demo_dirs["HJ"].id
+            db.commit()
+
+        hdr = _login_admin(client)
+
+        # 3. B5：学生先导入为水利类（3 方向），再通过 Excel 改专业为环境工程（1 方向）
+        def _mk_stu_xlsx(major_text: str) -> bytes:
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["学号", "姓名", "专业", "手机"])
+            ws.append(["K682S01", "转专业测试生", major_text, "13800009999"])
+            buf = io.BytesIO()
+            wb.save(buf)
+            return buf.getvalue()
+
+        r1 = client.post(
+            f"/api/v1/admin/activities/{demo_id}/students/import",
+            headers=hdr,
+            files={"file": ("s1.xlsx", _mk_stu_xlsx("水利类"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+        assert r1.status_code == 200 and r1.json()["created"] == 1
+        with SessionCls() as db:
+            st_d = db.scalar(select(Student).where(Student.activity_id == demo_id, Student.student_no == "K682S01"))
+            t_dirs = {t.direction_id for t in db.scalars(select(StudentDirectionTask).where(StudentDirectionTask.student_id == st_d.id)).all()}
+            assert t_dirs == {sw_dir_id, sd_dir_id, gh_dir_id}
+            # 再导入改为环境工程
+        r2 = client.post(
+            f"/api/v1/admin/activities/{demo_id}/students/import",
+            headers=hdr,
+            files={"file": ("s2.xlsx", _mk_stu_xlsx("环境工程"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+        assert r2.status_code == 200 and r2.json()["updated"] == 1 and not r2.json()["errors"]
+        with SessionCls() as db:
+            st_d = db.scalar(select(Student).where(Student.activity_id == demo_id, Student.student_no == "K682S01"))
+            t_dirs = {t.direction_id for t in db.scalars(select(StudentDirectionTask).where(StudentDirectionTask.student_id == st_d.id)).all()}
+            assert t_dirs == {hj_dir_id}, f"旧方向任务未清理: {t_dirs}"
+
+            # 人为注入一条超出专业范围的方向任务，precheck 必须拦截
+            db.add(StudentDirectionTask(activity_id=demo_id, student_id=st_d.id, direction_id=sw_dir_id, required_count=1, completed_count=0))
+            db.commit()
+            pc_bad = run_activity_precheck(db, demo_id)
+            st_check = next(c for c in pc_bad["checks"] if c["code"] == "student_tasks")
+            assert st_check["passed"] is False and "超出所属专业" in st_check["detail"]
+
+            # 清理注入任务后切回水利类（便于下面测试跨方向幂等键）
+            from sqlalchemy import delete as sa_delete
+            db.execute(sa_delete(StudentDirectionTask).where(StudentDirectionTask.student_id == st_d.id, StudentDirectionTask.direction_id == sw_dir_id))
+            db.commit()
+        r3 = client.post(
+            f"/api/v1/admin/activities/{demo_id}/students/import",
+            headers=hdr,
+            files={"file": ("s3.xlsx", _mk_stu_xlsx("水利类"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+        assert r3.status_code == 200 and not r3.json()["errors"]
+        with SessionCls() as db:
+            demo_dirs_q = db.scalars(select(Direction).where(Direction.activity_id == demo_id, Direction.code == "HJ")).first()
+            demo_dirs_q.is_enabled = False
+            for mt in db.scalars(select(Mentor).where(Mentor.activity_id == demo_id, Mentor.direction_id == demo_dirs_q.id)).all():
+                mt.is_participating = False
+            demo_maj_hj = db.scalars(select(Major).where(Major.activity_id == demo_id, Major.code == "HJ")).first()
+            demo_maj_hj.is_enabled = False
+            db.commit()
+
+        # 生成签池并发布预演场
+        assert client.post(f"/api/v1/admin/activities/{demo_id}/pools/generate", headers=hdr, json={}).status_code == 200
+        r_pub_demo = client.post(f"/api/v1/admin/activities/{demo_id}/publish", headers=hdr)
+        assert r_pub_demo.status_code == 200, r_pub_demo.text
+
+        # 4. B1：正式场调用普通 /publish 必须返回 400
+        assert client.post(f"/api/v1/admin/activities/{formal_id}/pools/generate", headers=hdr, json={}).status_code == 200
+        r_pub_formal = client.post(f"/api/v1/admin/activities/{formal_id}/publish", headers=hdr)
+        assert r_pub_formal.status_code == 400 and "一键切换" in r_pub_formal.json()["detail"]
+
+        # 预演场学生登录
+        lr = client.post("/api/v1/auth/student/login", json={"student_no": "K682S01", "access_code": "9999"})
+        assert lr.status_code == 200
+        demo_tok = lr.json()["access_token"]
+        demo_hdr = {"Authorization": f"Bearer {demo_tok}"}
+
+        # 5. 跨方向幂等键拦截
+        dr1 = client.post("/api/v1/student/draw", headers=demo_hdr, json={"direction_id": sw_dir_id, "idempotency_key": "cross-dir-key-1", "expected_seq": 1})
+        assert dr1.status_code == 200, dr1.text
+        dr_cross = client.post("/api/v1/student/draw", headers=demo_hdr, json={"direction_id": sd_dir_id, "idempotency_key": "cross-dir-key-1", "expected_seq": 1})
+        assert dr_cross.status_code == 409, dr_cross.text
+        # expected_seq 冲突拦截
+        dr_seq = client.post("/api/v1/student/draw", headers=demo_hdr, json={"direction_id": sw_dir_id, "idempotency_key": "seq-mismatch-1", "expected_seq": 9})
+        assert dr_seq.status_code == 409, dr_seq.text
+
+        # 6. B3：ACTIVE 且无过期 end_at 时，preview.can_execute=False，POST /makeup-draw 返回 400
+        prev_active = client.get(f"/api/v1/admin/activities/{demo_id}/makeup-draw/preview", headers=hdr)
+        assert prev_active.status_code == 200 and prev_active.json()["can_execute"] is False
+        assert prev_active.json()["pending_students"] == 1 and prev_active.json()["pending_draws"] == 2
+        assert client.post(f"/api/v1/admin/activities/{demo_id}/makeup-draw", headers=hdr).status_code == 400
+
+        # 7. B1：即使预演场自身仍为 ACTIVE，只要存在另一 ACTIVE 正式场，预演 Token 在 /overview 与 /auth/me 均返回 401
+        with SessionCls() as db:
+            f_act = db.get(Activity, formal_id)
+            f_act.status = ActivityStatus.ACTIVE
+            db.commit()
+        assert client.get("/api/v1/student/me/overview", headers=demo_hdr).status_code == 401
+        assert client.get("/api/v1/auth/me", headers=demo_hdr).status_code == 401
+
+        # 8. B3：结束预演场后，preview.can_execute=True，补抽成功
+        assert client.post(f"/api/v1/admin/activities/{demo_id}/end", headers=hdr).status_code == 200
+        prev_ended = client.get(f"/api/v1/admin/activities/{demo_id}/makeup-draw/preview", headers=hdr)
+        assert prev_ended.status_code == 200 and prev_ended.json()["can_execute"] is True
+        mk_ok = client.post(f"/api/v1/admin/activities/{demo_id}/makeup-draw", headers=hdr)
+        assert mk_ok.status_code == 200 and mk_ok.json()["drawn_count"] == 2 and mk_ok.json()["error_count"] == 0
     finally:
         app.dependency_overrides.clear()
         eng.dispose()
