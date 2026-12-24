@@ -155,6 +155,19 @@
               <span>{{ generatingPoster ? '正在渲染典藏海报...' : '生成导师聘书暨指导学生名单海报' }}</span>
             </button>
             <button
+              type="button"
+              class="xmas-festive-btn"
+              :disabled="generatingXmas"
+              @click="openChristmasModal"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="btn-ico">
+                <path d="M12 2v20M3.34 7l17.32 10M20.66 7L3.34 17" stroke-linecap="round" />
+                <path d="M12 5.5l2-1.8M12 5.5l-2-1.8M12 18.5l2 1.8M12 18.5l-2 1.8" stroke-linecap="round" stroke-linejoin="round" />
+                <circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none" />
+              </svg>
+              <span>{{ generatingXmas ? '正在绘制圣诞贺卡...' : '生成圣诞节专属贺卡' }}</span>
+            </button>
+            <button
               v-if="overview.students.length"
               type="button"
               class="ghost-gold-btn"
@@ -360,6 +373,66 @@
       </div>
     </div>
 
+    <!-- 圣诞节专属贺卡定制与预览弹窗 -->
+    <div v-if="xmasModalOpen" class="poster-modal" @click.self="xmasModalOpen = false">
+      <div class="poster-modal-box xmas-modal-box">
+        <div class="pm-head">
+          <span>冬日星河 · 圣诞节专属贺卡（长按图片可保存至手机）</span>
+          <button type="button" class="pm-close xmas-close" @click="xmasModalOpen = false">关闭</button>
+        </div>
+
+        <div class="xmas-editor">
+          <div class="xmas-preset-row">
+            <button
+              v-for="preset in XMAS_PRESETS"
+              :key="preset.label"
+              type="button"
+              class="xmas-preset-btn"
+              :class="{ active: xmasGreeting === preset.text }"
+              @click="selectXmasPreset(preset.text)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+          <textarea
+            v-model="xmasGreeting"
+            rows="3"
+            maxlength="220"
+            class="xmas-textarea"
+            placeholder="填写您想送给指导本科生的圣诞与新年祝福..."
+          ></textarea>
+          <div class="xmas-editor-foot">
+            <span class="xmas-hint">贺卡自动隐去学生手机号与学号，适合直接发至微信群</span>
+            <button
+              type="button"
+              class="xmas-refresh-btn"
+              :disabled="generatingXmas"
+              @click="generateChristmasCard"
+            >
+              {{ generatingXmas ? '绘制中...' : '更新贺卡寄语' }}
+            </button>
+          </div>
+        </div>
+
+        <img
+          v-if="xmasCardUrl"
+          :src="xmasCardUrl"
+          alt="大禹学院圣诞节专属贺卡"
+          class="pm-img xmas-pm-img"
+        />
+        <div v-else class="xmas-loading">正在渲染 3× 超清圣诞贺卡...</div>
+
+        <a
+          v-if="xmasCardUrl"
+          :href="xmasCardUrl"
+          :download="xmasFilename"
+          class="xmas-dl-btn"
+        >
+          下载 3× 超清圣诞节专属贺卡 (.png)
+        </a>
+      </div>
+    </div>
+
     <div v-if="toastMsg" class="stage-toast">{{ toastMsg }}</div>
   </div>
 </template>
@@ -379,12 +452,31 @@ const emit = defineEmits<{
   (e: 'logout'): void
 }>()
 
+const XMAS_PRESETS = [
+  {
+    label: '温情寄语',
+    text: '冬至阳生，圣诞钟鸣。值此岁末温情时刻，很高兴成为大家在大禹学院的本科生指导教师！愿同学们在新的一年里心怀热忱、学业精进、平安喜乐，期待与大家开启一段充实而温暖的科研与成长之旅。',
+  },
+  {
+    label: '治水求真',
+    text: '星河长明，新岁将启。祝同学们圣诞快乐、冬日安康！愿大家秉承“艰苦朴素、实事求是、严格要求、勇于探索”的校训精神，在大禹学院涵养学术志趣，勇攀科研高峰，我们携手同行！',
+  },
+  {
+    label: '新岁勉励',
+    text: '岁末冬安，喜迎圣诞。很高兴与各位同学在阳光抽签中确定师生指导关系！愿这枚冬日贺卡伴随大家度过温暖充实的期末时光，祝愿新的一年学有所成、万事顺遂，随时欢迎大家来信交流。',
+  },
+]
+
 const dustCanvas = ref<HTMLCanvasElement | null>(null)
 const heroRef = ref<HTMLElement | null>(null)
 const stamped = ref(false)
 const editingContact = ref(false)
 const generatingPoster = ref(false)
 const posterUrl = ref('')
+const xmasModalOpen = ref(false)
+const generatingXmas = ref(false)
+const xmasCardUrl = ref('')
+const xmasGreeting = ref(XMAS_PRESETS[0].text)
 const toastMsg = ref('')
 const tiltX = ref(0)
 const tiltY = ref(0)
@@ -408,6 +500,10 @@ const tiltStyle = computed(() =>
 
 const posterFilename = computed(() =>
   `大禹学院导师荣任聘书_${props.overview?.mentor?.name || ''}_${props.overview?.mentor?.mentor_code || ''}.png`
+)
+
+const xmasFilename = computed(() =>
+  `大禹学院2026圣诞专属贺卡_${props.overview?.mentor?.name || '大禹学院'}.png`
 )
 
 function syncFormFromProps() {
@@ -727,6 +823,511 @@ async function generateAppointmentPoster() {
     posterUrl.value = canvas.toDataURL('image/png')
   } finally {
     generatingPoster.value = false
+  }
+}
+
+function wrapCanvasParagraphs(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  indent = true
+): string[] {
+  const lines: string[] = []
+  const paragraphs = (text || '').replace(/\r\n/g, '\n').split('\n')
+  for (const rawPara of paragraphs) {
+    const trimmed = rawPara.trim()
+    if (!trimmed) {
+      if (lines.length && lines[lines.length - 1] !== '') lines.push('')
+      continue
+    }
+    const content = indent && !trimmed.startsWith('\u3000') ? `\u3000\u3000${trimmed}` : trimmed
+    let current = ''
+    for (const ch of Array.from(content)) {
+      const test = current + ch
+      if (current && ctx.measureText(test).width > maxWidth) {
+        lines.push(current)
+        current = ch
+      } else {
+        current = test
+      }
+    }
+    if (current) lines.push(current)
+  }
+  return lines
+}
+
+function drawSnowflakeVector(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  alpha: number,
+  color = '#f5df9e'
+) {
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.strokeStyle = color
+  ctx.globalAlpha = alpha
+  ctx.lineWidth = Math.max(0.7, radius * 0.08)
+  ctx.lineCap = 'round'
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(Math.PI / 3)
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.lineTo(0, -radius)
+    ctx.stroke()
+    const b1 = -radius * 0.62
+    const bl = radius * 0.28
+    ctx.beginPath()
+    ctx.moveTo(0, b1)
+    ctx.lineTo(-bl * 0.72, b1 - bl * 0.6)
+    ctx.moveTo(0, b1)
+    ctx.lineTo(bl * 0.72, b1 - bl * 0.6)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawHollyCorner(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  sx: number,
+  sy: number
+) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(sx, sy)
+
+  // 金色折角框线
+  ctx.strokeStyle = '#9c7938'
+  ctx.lineWidth = 1.8
+  ctx.beginPath()
+  ctx.moveTo(22, 0)
+  ctx.lineTo(0, 0)
+  ctx.lineTo(0, 22)
+  ctx.stroke()
+
+  // 深绿冬青叶片
+  const drawLeaf = (angle: number, len: number) => {
+    ctx.save()
+    ctx.translate(9, 9)
+    ctx.rotate(angle)
+    ctx.fillStyle = '#14532d'
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.quadraticCurveTo(len * 0.35, -len * 0.36, len, 0)
+    ctx.quadraticCurveTo(len * 0.35, len * 0.36, 0, 0)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(229, 199, 130, 0.5)'
+    ctx.lineWidth = 0.7
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.lineTo(len * 0.85, 0)
+    ctx.stroke()
+    ctx.restore()
+  }
+  drawLeaf(0.28, 17)
+  drawLeaf(1.26, 17)
+
+  // 朱红冬青浆果
+  const berries = [
+    [8.5, 8.5, 3.2],
+    [13.8, 10.2, 2.7],
+    [10.2, 13.8, 2.7],
+  ]
+  for (const [bx, by, br] of berries) {
+    ctx.fillStyle = '#991b1b'
+    ctx.beginPath()
+    ctx.arc(bx, by, br, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = 'rgba(255, 226, 226, 0.65)'
+    ctx.beginPath()
+    ctx.arc(bx - br * 0.32, by - br * 0.32, br * 0.3, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+function drawEightPointStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+  color: string
+) {
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.fillStyle = color
+  ctx.beginPath()
+  for (let i = 0; i < 8; i++) {
+    const r = i % 2 === 0 ? outerR : innerR
+    const angle = (i * Math.PI) / 4 - Math.PI / 2
+    const px = Math.cos(angle) * r
+    const py = Math.sin(angle) * r
+    if (i === 0) ctx.moveTo(px, py)
+    else ctx.lineTo(px, py)
+  }
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+}
+
+function openChristmasModal() {
+  xmasModalOpen.value = true
+  generateChristmasCard()
+}
+
+function selectXmasPreset(text: string) {
+  xmasGreeting.value = text
+  generateChristmasCard()
+}
+
+async function generateChristmasCard() {
+  if (!props.overview) return
+  generatingXmas.value = true
+  try {
+    const m = props.overview.mentor
+    const stus = props.overview.students || []
+    const scale = 3
+    const W = 460
+    const pad = 22
+    const cw = W - pad * 2
+    const innerTextW = cw - 60
+    const fontFamily = '"Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif'
+    const serifFamily = '"Songti SC", "STSong", "Noto Serif SC", "Microsoft YaHei", serif'
+
+    // 预测量文本换行高度
+    const measurer = document.createElement('canvas').getContext('2d')!
+    measurer.font = `bold 14px ${fontFamily}`
+    const salutationText = stus.length
+      ? `亲爱的 ${stus.map((s: any) => s.name).join('、')} 同学：`
+      : '致河海大学大禹学院全体同学：'
+    const salutationLines = wrapCanvasParagraphs(measurer, salutationText, innerTextW, false)
+
+    measurer.font = `13px ${fontFamily}`
+    const bodyText = xmasGreeting.value.trim() || XMAS_PRESETS[0].text
+    const bodyLines = wrapCanvasParagraphs(measurer, bodyText, innerTextW, true)
+
+    const salH = salutationLines.length * 22
+    const bodyH = bodyLines.length * 25
+    const stuRowH = 27
+    const stuBoxH = stus.length ? 36 + stus.length * stuRowH + 10 : 0
+    const headerH = 216
+    const footerH = 114
+    const H = pad * 2 + headerH + salH + 12 + bodyH + (stuBoxH ? 18 + stuBoxH : 0) + 22 + footerH
+
+    const canvas = document.createElement('canvas')
+    canvas.width = W * scale
+    canvas.height = H * scale
+    const ctx = canvas.getContext('2d')!
+    ctx.scale(scale, scale)
+
+    // 1. 外框：深松墨绿 -> 勃艮第暖绒红渐变
+    const outerBg = ctx.createLinearGradient(0, 0, W, H)
+    outerBg.addColorStop(0, '#07231c')
+    outerBg.addColorStop(0.38, '#0d3025')
+    outerBg.addColorStop(0.74, '#241017')
+    outerBg.addColorStop(1, '#35111a')
+    ctx.fillStyle = outerBg
+    ctx.fillRect(0, 0, W, H)
+
+    // 顶部香槟金星芒光晕
+    const topHalo = ctx.createRadialGradient(W * 0.5, 18, 6, W * 0.5, 18, 260)
+    topHalo.addColorStop(0, 'rgba(245, 223, 158, 0.34)')
+    topHalo.addColorStop(0.5, 'rgba(245, 223, 158, 0.08)')
+    topHalo.addColorStop(1, 'rgba(245, 223, 158, 0)')
+    ctx.fillStyle = topHalo
+    ctx.fillRect(0, 0, W, 280)
+
+    // 底部暖红壁炉微光
+    const botHalo = ctx.createRadialGradient(W * 0.5, H - 20, 10, W * 0.5, H - 20, 240)
+    botHalo.addColorStop(0, 'rgba(185, 28, 28, 0.28)')
+    botHalo.addColorStop(1, 'rgba(185, 28, 28, 0)')
+    ctx.fillStyle = botHalo
+    ctx.fillRect(0, H - 260, W, 260)
+
+    // 外框星尘光斑与矢量雪花
+    const edgeStars = [
+      [12, 58, 1.3], [448, 72, 1.5], [10, 188, 1.1], [450, 240, 1.4],
+      [11, 355, 1.2], [449, 412, 1.3], [13, H - 140, 1.4], [448, H - 96, 1.2],
+      [68, 11, 1.2], [148, 12, 1.0], [312, 11, 1.3], [392, 12, 1.1],
+      [82, H - 11, 1.2], [378, H - 11, 1.2],
+    ]
+    for (const [sx, sy, sr] of edgeStars) {
+      ctx.fillStyle = 'rgba(245, 223, 158, 0.72)'
+      ctx.beginPath()
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    drawSnowflakeVector(ctx, 11, 115, 7, 0.45)
+    drawSnowflakeVector(ctx, 449, 155, 7.5, 0.42)
+    drawSnowflakeVector(ctx, 11, H - 220, 6.5, 0.4)
+    drawSnowflakeVector(ctx, 449, H - 190, 7, 0.4)
+
+    // 2. 内芯象牙暖宣纸卡片
+    const ch = H - pad * 2
+    const paperGrad = ctx.createLinearGradient(pad, pad, pad, pad + ch)
+    paperGrad.addColorStop(0, '#fffdf7')
+    paperGrad.addColorStop(0.55, '#fdf9ef')
+    paperGrad.addColorStop(1, '#faf2e1')
+    ctx.fillStyle = paperGrad
+    ctx.fillRect(pad, pad, cw, ch)
+
+    // 双层金红细框
+    ctx.strokeStyle = '#c9a661'
+    ctx.lineWidth = 2.4
+    ctx.strokeRect(pad, pad, cw, ch)
+    ctx.strokeStyle = 'rgba(153, 27, 27, 0.45)'
+    ctx.lineWidth = 1.1
+    ctx.strokeRect(pad + 6.5, pad + 6.5, cw - 13, ch - 13)
+
+    // 载入大禹学院院徽
+    let logoImg: HTMLImageElement | null = null
+    try {
+      const img = new Image()
+      img.src = '/dayu-logo.png'
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve()
+        img.onerror = () => reject()
+      })
+      logoImg = img
+    } catch {
+      logoImg = null
+    }
+
+    // 居中暗纹水印
+    if (logoImg) {
+      ctx.save()
+      ctx.globalAlpha = 0.038
+      const wmH = 210
+      const wmW = wmH * ((logoImg.naturalWidth || 401) / (logoImg.naturalHeight || 512))
+      ctx.drawImage(logoImg, (W - wmW) / 2, H * 0.42 - wmH / 2, wmW, wmH)
+      ctx.restore()
+    }
+
+    // 纸面极淡雪花暗纹
+    drawSnowflakeVector(ctx, pad + 42, pad + 112, 16, 0.08, '#14532d')
+    drawSnowflakeVector(ctx, W - pad - 42, pad + 112, 16, 0.08, '#991b1b')
+
+    // 四角松叶冬青与浆果
+    drawHollyCorner(ctx, pad + 12, pad + 12, 1, 1)
+    drawHollyCorner(ctx, W - pad - 12, pad + 12, -1, 1)
+    drawHollyCorner(ctx, pad + 12, H - pad - 12, 1, -1)
+    drawHollyCorner(ctx, W - pad - 12, H - pad - 12, -1, -1)
+
+    // 3. 顶部冠冕：8 芒伯利恒星 + 对称松枝金弧 + 院徽
+    let y = pad + 26
+    ctx.strokeStyle = 'rgba(20, 83, 45, 0.5)'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(W / 2 - 78, y)
+    ctx.quadraticCurveTo(W / 2 - 42, y - 5, W / 2 - 14, y)
+    ctx.moveTo(W / 2 + 14, y)
+    ctx.quadraticCurveTo(W / 2 + 42, y - 5, W / 2 + 78, y)
+    ctx.stroke()
+    for (const dx of [-58, -42, -26, 26, 42, 58]) {
+      ctx.fillStyle = dx % 2 === 0 ? '#166534' : '#c9a661'
+      ctx.beginPath()
+      ctx.arc(W / 2 + dx, y - 2, 1.8, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    drawEightPointStar(ctx, W / 2, y, 8.5, 2.8, '#c9a661')
+    drawEightPointStar(ctx, W / 2, y, 4.2, 1.5, '#991b1b')
+    y += 18
+
+    if (logoImg) {
+      const lh = 58
+      const lw = lh * ((logoImg.naturalWidth || 401) / (logoImg.naturalHeight || 512))
+      ctx.strokeStyle = 'rgba(201, 166, 97, 0.42)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.arc(W / 2, y + lh / 2, 34, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.drawImage(logoImg, (W - lw) / 2, y, lw, lh)
+      y += lh + 18
+    } else {
+      y += 40
+    }
+
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#991b1b'
+    ctx.font = `bold 8.5px ${fontFamily}`
+    ctx.fillText('MERRY CHRISTMAS  &  HAPPY NEW YEAR', W / 2, y)
+    y += 26
+
+    ctx.fillStyle = '#0b2e59'
+    ctx.font = `bold 21.5px ${serifFamily}`
+    ctx.fillText('冬日星河 · 圣诞专属贺卡', W / 2, y)
+    y += 20
+
+    // 绶带胶囊
+    const pillText = '河海大学大禹学院 · 2026.12.25'
+    ctx.font = `bold 10.5px ${fontFamily}`
+    const pillW = ctx.measureText(pillText).width + 28
+    const pillH = 20
+    const pillX = (W - pillW) / 2
+    ctx.fillStyle = '#14532d'
+    ctx.beginPath()
+    ctx.roundRect(pillX, y - 5, pillW, pillH, 10)
+    ctx.fill()
+    ctx.strokeStyle = '#d8b66f'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+    ctx.fillStyle = '#fff8e1'
+    ctx.fillText(pillText, W / 2, y + 8.8)
+    y += 28
+
+    // 金色菱星分隔线
+    ctx.strokeStyle = 'rgba(201, 166, 97, 0.65)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(pad + 30, y)
+    ctx.lineTo(W / 2 - 14, y)
+    ctx.moveTo(W / 2 + 14, y)
+    ctx.lineTo(W - pad - 30, y)
+    ctx.stroke()
+    drawEightPointStar(ctx, W / 2, y, 5.5, 1.9, '#b91c1c')
+    y += 28
+
+    // 4. 书信称呼与正文
+    const tx = pad + 30
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#0b2e59'
+    ctx.font = `bold 14px ${fontFamily}`
+    for (const line of salutationLines) {
+      ctx.fillText(line, tx, y)
+      y += 22
+    }
+    y += 10
+
+    ctx.font = `13px ${fontFamily}`
+    for (const line of bodyLines) {
+      ctx.fillStyle = '#1e293b'
+      ctx.fillText(line, tx, y)
+      ctx.strokeStyle = 'rgba(201, 166, 97, 0.28)'
+      ctx.lineWidth = 0.8
+      ctx.beginPath()
+      ctx.moveTo(tx, y + 7)
+      ctx.lineTo(W - pad - 30, y + 7)
+      ctx.stroke()
+      y += 25
+    }
+
+    // 5. 指导学生纪念名录框（无手机号与学号，保护隐私）
+    if (stus.length) {
+      y += 16
+      const bx = pad + 26
+      const bw = cw - 52
+      ctx.fillStyle = '#fdf8ec'
+      ctx.fillRect(bx, y, bw, stuBoxH)
+      ctx.strokeStyle = 'rgba(201, 166, 97, 0.72)'
+      ctx.lineWidth = 1
+      ctx.strokeRect(bx, y, bw, stuBoxH)
+      ctx.fillStyle = '#14532d'
+      ctx.fillRect(bx, y, 3.5, stuBoxH)
+
+      ctx.fillStyle = '#14532d'
+      ctx.font = `bold 11px ${fontFamily}`
+      ctx.fillText('2026 级本科生导师制 · 指导学生纪念名录', bx + 13, y + 21)
+
+      let sy = y + 36
+      stus.forEach((s: any, idx: number) => {
+        ctx.fillStyle = '#9c7938'
+        ctx.font = 'bold 11.5px Consolas, monospace'
+        ctx.fillText(String(idx + 1).padStart(2, '0'), bx + 13, sy + 14)
+
+        ctx.fillStyle = '#0b2e59'
+        ctx.font = `bold 13px ${fontFamily}`
+        ctx.fillText(`${s.name}`, bx + 38, sy + 14)
+
+        ctx.fillStyle = '#475569'
+        ctx.font = `11px ${fontFamily}`
+        const meta = `${s.major_name}${s.class_name ? ' · ' + s.class_name : ''}`
+        ctx.fillText(meta, bx + 104, sy + 14)
+
+        if (idx < stus.length - 1) {
+          ctx.strokeStyle = 'rgba(201, 166, 97, 0.25)'
+          ctx.lineWidth = 0.7
+          ctx.beginPath()
+          ctx.moveTo(bx + 13, sy + 23)
+          ctx.lineTo(bx + bw - 12, sy + 23)
+          ctx.stroke()
+        }
+        sy += stuRowH
+      })
+      y += stuBoxH + 20
+    } else {
+      y += 20
+    }
+
+    // 6. 落款与圆形朱红鎏金火漆印章
+    const sealX = pad + 64
+    const sealY = y + 40
+    const sealGrad = ctx.createRadialGradient(sealX - 7, sealY - 8, 4, sealX, sealY, 34)
+    sealGrad.addColorStop(0, '#c81e1e')
+    sealGrad.addColorStop(0.65, '#991b1b')
+    sealGrad.addColorStop(1, '#7f1d1d')
+    ctx.fillStyle = sealGrad
+    ctx.beginPath()
+    ctx.arc(sealX, sealY, 33, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.strokeStyle = '#e5c782'
+    ctx.lineWidth = 1.4
+    ctx.beginPath()
+    ctx.arc(sealX, sealY, 28, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.strokeStyle = 'rgba(229, 199, 130, 0.55)'
+    ctx.lineWidth = 0.8
+    ctx.beginPath()
+    ctx.arc(sealX, sealY, 24.5, 0, Math.PI * 2)
+    ctx.stroke()
+
+    drawEightPointStar(ctx, sealX, sealY - 14.5, 3.0, 1.0, '#f5df9e')
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#fff3cf'
+    ctx.font = `bold 9.5px ${serifFamily}`
+    ctx.fillText('大禹学院', sealX, sealY - 2)
+    ctx.fillText('冬日祝愿', sealX, sealY + 8.5)
+    ctx.font = 'bold 6.2px Consolas, monospace'
+    ctx.fillStyle = '#f5df9e'
+    ctx.fillText('2026.12.25', sealX, sealY + 17)
+
+    // 右侧导师署名
+    const rx = W - pad - 30
+    ctx.textAlign = 'right'
+    ctx.fillStyle = '#0b2e59'
+    ctx.font = `bold 15px ${serifFamily}`
+    ctx.fillText(`指导教师：${m.name}`, rx, y + 20)
+
+    ctx.fillStyle = '#475569'
+    ctx.font = `11px ${fontFamily}`
+    ctx.fillText(`${m.title || '指导教师'} · ${m.college || ''}`, rx, y + 38)
+
+    ctx.fillStyle = '#0e6ba8'
+    ctx.font = `10.5px ${fontFamily}`
+    if (m.email) {
+      ctx.fillText(`邮箱：${m.email}`, rx, y + 55)
+    } else {
+      ctx.fillText(`${m.direction_name}方向`, rx, y + 55)
+    }
+
+    ctx.fillStyle = '#991b1b'
+    ctx.font = `bold 10.5px ${fontFamily}`
+    ctx.fillText('2026 年 12 月 25 日 · 圣诞节', rx, y + 73)
+
+    // 底部外框铭文
+    ctx.textAlign = 'center'
+    ctx.fillStyle = 'rgba(245, 223, 158, 0.78)'
+    ctx.font = `bold 7.5px ${fontFamily}`
+    ctx.fillText('DAYU COLLEGE OF HOHAI UNIVERSITY · CHRISTMAS & NEW YEAR EDITION', W / 2, H - 8.5)
+
+    xmasCardUrl.value = canvas.toDataURL('image/png')
+  } finally {
+    generatingXmas.value = false
   }
 }
 
@@ -1206,6 +1807,36 @@ onBeforeUnmount(() => {
   height: 44px;
   padding: 0 22px;
   font-size: 14px;
+}
+
+.xmas-festive-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 223, 158, 0.72);
+  background: linear-gradient(135deg, #881322 0%, #6b1220 52%, #0f3d2e 100%);
+  color: #fff6db;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(136, 19, 34, 0.34);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  white-space: nowrap;
+}
+
+.xmas-festive-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: #fde68a;
+  box-shadow: 0 12px 26px rgba(153, 27, 27, 0.44);
+}
+
+.xmas-festive-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
 }
 
 .ghost-gold-btn {
@@ -1717,6 +2348,127 @@ onBeforeUnmount(() => {
   font-size: 14px;
 }
 
+/* 圣诞节专属贺卡弹窗 */
+.xmas-modal-box {
+  width: min(460px, 100%);
+  background: linear-gradient(170deg, rgba(10, 38, 29, 0.98), rgba(44, 15, 23, 0.98));
+  border-color: rgba(245, 223, 158, 0.62);
+}
+
+.xmas-close {
+  border-color: rgba(245, 223, 158, 0.48);
+  color: #fde68a;
+}
+
+.xmas-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(5, 18, 14, 0.56);
+  border: 1px solid rgba(245, 223, 158, 0.28);
+}
+
+.xmas-preset-row {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.xmas-preset-btn {
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 223, 158, 0.38);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fde68a;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.xmas-preset-btn.active {
+  background: linear-gradient(90deg, #f5df9e, #e5c782);
+  color: #143326;
+  font-weight: 700;
+  border-color: #f5df9e;
+}
+
+.xmas-textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 62px;
+  max-height: 110px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 223, 158, 0.32);
+  background: rgba(255, 252, 245, 0.08);
+  color: #fffdf5;
+  font-size: 12.5px;
+  line-height: 1.55;
+  outline: none;
+  font-family: inherit;
+}
+
+.xmas-textarea:focus {
+  border-color: rgba(245, 223, 158, 0.8);
+}
+
+.xmas-editor-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.xmas-hint {
+  font-size: 11px;
+  color: rgba(245, 223, 158, 0.72);
+}
+
+.xmas-refresh-btn {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(245, 223, 158, 0.56);
+  background: rgba(153, 27, 27, 0.55);
+  color: #fff7df;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.xmas-refresh-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.xmas-pm-img {
+  max-height: 48vh;
+}
+
+.xmas-loading {
+  padding: 42px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #fde68a;
+}
+
+.xmas-dl-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 223, 158, 0.75);
+  background: linear-gradient(135deg, #991b1b 0%, #7f1d1d 55%, #14532d 100%);
+  color: #fff8e1;
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
 .stage-toast {
   position: fixed;
   left: 50%;
@@ -1761,7 +2513,8 @@ onBeforeUnmount(() => {
   .mentor-hero-name {
     font-size: 32px;
   }
-  .crest-action-bar .crest-primary-btn {
+  .crest-action-bar .crest-primary-btn,
+  .crest-action-bar .xmas-festive-btn {
     width: 100%;
   }
   .crest-action-bar .ghost-gold-btn {
