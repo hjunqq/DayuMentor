@@ -164,6 +164,8 @@ async function onSubmit() {
   color: #f5df9e;
   background: rgba(201, 166, 97, 0.16);
   border: 1px solid rgba(229, 199, 130, 0.42);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .login-body {
