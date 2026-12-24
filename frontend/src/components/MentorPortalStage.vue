@@ -165,7 +165,7 @@
                 <path d="M12 5.5l2-1.8M12 5.5l-2-1.8M12 18.5l2 1.8M12 18.5l-2 1.8" stroke-linecap="round" stroke-linejoin="round" />
                 <circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none" />
               </svg>
-              <span>{{ generatingXmas ? '正在绘制圣诞贺卡...' : '生成圣诞节专属贺卡' }}</span>
+              <span>{{ generatingXmas ? '正在启封圣诞贺卡...' : '开启圣诞节专属贺卡' }}</span>
             </button>
             <button
               v-if="overview.students.length"
@@ -373,54 +373,21 @@
       </div>
     </div>
 
-    <!-- 圣诞节专属贺卡定制与预览弹窗 -->
+    <!-- 圣诞节专属贺卡预览弹窗（指导本科生致指导教师） -->
     <div v-if="xmasModalOpen" class="poster-modal" @click.self="xmasModalOpen = false">
       <div class="poster-modal-box xmas-modal-box">
         <div class="pm-head">
-          <span>冬日星河 · 圣诞节专属贺卡（长按图片可保存至手机）</span>
+          <span>冬日星河 · 来自指导本科生的圣诞祝愿（长按图片可保存纪念）</span>
           <button type="button" class="pm-close xmas-close" @click="xmasModalOpen = false">关闭</button>
-        </div>
-
-        <div class="xmas-editor">
-          <div class="xmas-preset-row">
-            <button
-              v-for="preset in XMAS_PRESETS"
-              :key="preset.label"
-              type="button"
-              class="xmas-preset-btn"
-              :class="{ active: xmasGreeting === preset.text }"
-              @click="selectXmasPreset(preset.text)"
-            >
-              {{ preset.label }}
-            </button>
-          </div>
-          <textarea
-            v-model="xmasGreeting"
-            rows="3"
-            maxlength="220"
-            class="xmas-textarea"
-            placeholder="填写您想送给指导本科生的圣诞与新年祝福..."
-          ></textarea>
-          <div class="xmas-editor-foot">
-            <span class="xmas-hint">贺卡自动隐去学生手机号与学号，适合直接发至微信群</span>
-            <button
-              type="button"
-              class="xmas-refresh-btn"
-              :disabled="generatingXmas"
-              @click="generateChristmasCard"
-            >
-              {{ generatingXmas ? '绘制中...' : '更新贺卡寄语' }}
-            </button>
-          </div>
         </div>
 
         <img
           v-if="xmasCardUrl"
           :src="xmasCardUrl"
-          alt="大禹学院圣诞节专属贺卡"
+          alt="来自指导本科生的圣诞节专属贺卡"
           class="pm-img xmas-pm-img"
         />
-        <div v-else class="xmas-loading">正在渲染 3× 超清圣诞贺卡...</div>
+        <div v-else class="xmas-loading">正在启封 3× 超清圣诞贺卡...</div>
 
         <a
           v-if="xmasCardUrl"
@@ -428,7 +395,7 @@
           :download="xmasFilename"
           class="xmas-dl-btn"
         >
-          下载 3× 超清圣诞节专属贺卡 (.png)
+          保存 3× 超清圣诞节专属贺卡 (.png)
         </a>
       </div>
     </div>
@@ -452,21 +419,6 @@ const emit = defineEmits<{
   (e: 'logout'): void
 }>()
 
-const XMAS_PRESETS = [
-  {
-    label: '温情寄语',
-    text: '冬至阳生，圣诞钟鸣。值此岁末温情时刻，很高兴成为大家在大禹学院的本科生指导教师！愿同学们在新的一年里心怀热忱、学业精进、平安喜乐，期待与大家开启一段充实而温暖的科研与成长之旅。',
-  },
-  {
-    label: '治水求真',
-    text: '星河长明，新岁将启。祝同学们圣诞快乐、冬日安康！愿大家秉承“艰苦朴素、实事求是、严格要求、勇于探索”的校训精神，在大禹学院涵养学术志趣，勇攀科研高峰，我们携手同行！',
-  },
-  {
-    label: '新岁勉励',
-    text: '岁末冬安，喜迎圣诞。很高兴与各位同学在阳光抽签中确定师生指导关系！愿这枚冬日贺卡伴随大家度过温暖充实的期末时光，祝愿新的一年学有所成、万事顺遂，随时欢迎大家来信交流。',
-  },
-]
-
 const dustCanvas = ref<HTMLCanvasElement | null>(null)
 const heroRef = ref<HTMLElement | null>(null)
 const stamped = ref(false)
@@ -476,7 +428,6 @@ const posterUrl = ref('')
 const xmasModalOpen = ref(false)
 const generatingXmas = ref(false)
 const xmasCardUrl = ref('')
-const xmasGreeting = ref(XMAS_PRESETS[0].text)
 const toastMsg = ref('')
 const tiltX = ref(0)
 const tiltY = ref(0)
@@ -503,7 +454,7 @@ const posterFilename = computed(() =>
 )
 
 const xmasFilename = computed(() =>
-  `大禹学院2026圣诞专属贺卡_${props.overview?.mentor?.name || '大禹学院'}.png`
+  `大禹学院2026圣诞专属贺卡_致${props.overview?.mentor?.name || ''}老师.png`
 )
 
 function syncFormFromProps() {
@@ -980,11 +931,6 @@ function openChristmasModal() {
   generateChristmasCard()
 }
 
-function selectXmasPreset(text: string) {
-  xmasGreeting.value = text
-  generateChristmasCard()
-}
-
 async function generateChristmasCard() {
   if (!props.overview) return
   generatingXmas.value = true
@@ -999,24 +945,51 @@ async function generateChristmasCard() {
     const fontFamily = '"Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif'
     const serifFamily = '"Songti SC", "STSong", "Noto Serif SC", "Microsoft YaHei", serif'
 
-    // 预测量文本换行高度
+    // 预测量文本换行高度（学生 -> 导师视角）
     const measurer = document.createElement('canvas').getContext('2d')!
-    measurer.font = `bold 14px ${fontFamily}`
-    const salutationText = stus.length
-      ? `亲爱的 ${stus.map((s: any) => s.name).join('、')} 同学：`
-      : '致河海大学大禹学院全体同学：'
+    measurer.font = `bold 14.5px ${fontFamily}`
+    const salutationText = `敬爱的 ${m.name} 老师：`
     const salutationLines = wrapCanvasParagraphs(measurer, salutationText, innerTextW, false)
 
+    let bodyText = ''
+    if (stus.length > 1) {
+      bodyText = [
+        '冬至阳生，圣诞钟鸣。非常荣幸在 2026 年河海大学大禹学院本科生导师阳光抽签中，成为您所指导的本科生！',
+        '值此圣诞与新年相逢的温情时刻，我们谨向老师致以最诚挚的节日问候与敬意。衷心祝愿您圣诞快乐、冬日安康、科研顺遂、桃李芬芳！新的一年里，期待在您的悉心指引下治水求真、笃学精进，开启充实而温暖的求知与成长之旅。',
+      ].join('\n')
+    } else if (stus.length === 1) {
+      bodyText = [
+        '冬至阳生，圣诞钟鸣。非常荣幸在 2026 年河海大学大禹学院本科生导师阳光抽签中，成为您所指导的本科生！',
+        '值此圣诞与新年相逢的温情时刻，学生谨向老师致以最诚挚的节日问候与敬意。衷心祝愿您圣诞快乐、冬日安康、科研顺遂、阖家喜乐！新的一年里，期待在您的悉心指引下治水求真、笃学精进，开启充实而温暖的求知与成长之旅。',
+      ].join('\n')
+    } else {
+      bodyText = '冬至阳生，圣诞钟鸣。衷心感谢您对河海大学大禹学院拔尖创新人才培养工作的倾心支持！值此圣诞与新年来临之际，大禹学子谨祝老师圣诞快乐、冬日安康、科研顺遂、阖家喜乐！'
+    }
+
     measurer.font = `13px ${fontFamily}`
-    const bodyText = xmasGreeting.value.trim() || XMAS_PRESETS[0].text
     const bodyLines = wrapCanvasParagraphs(measurer, bodyText, innerTextW, true)
+
+    // 预计算落款学生行（与左侧火漆印章保持安全间距）
+    const sigText = stus.length
+      ? `学生：${stus.map((s: any) => s.name).join('、')} 敬贺`
+      : '大禹学院 2026 级学子 敬贺'
+    const sigMaxW = 268
+    let sigFontSize = 14
+    measurer.font = `bold ${sigFontSize}px ${serifFamily}`
+    while (sigFontSize > 11.5 && measurer.measureText(sigText).width > sigMaxW) {
+      sigFontSize -= 0.5
+      measurer.font = `bold ${sigFontSize}px ${serifFamily}`
+    }
+    const sigLines = wrapCanvasParagraphs(measurer, sigText, sigMaxW, false)
+    const sigLineH = Math.ceil(sigFontSize + 6)
+    const extraSigH = Math.max(0, (sigLines.length - 1) * sigLineH)
 
     const salH = salutationLines.length * 22
     const bodyH = bodyLines.length * 25
     const stuRowH = 27
     const stuBoxH = stus.length ? 36 + stus.length * stuRowH + 10 : 0
     const headerH = 216
-    const footerH = 114
+    const footerH = 114 + extraSigH
     const H = pad * 2 + headerH + salH + 12 + bodyH + (stuBoxH ? 18 + stuBoxH : 0) + 22 + footerH
 
     const canvas = document.createElement('canvas')
@@ -1216,7 +1189,7 @@ async function generateChristmasCard() {
       y += 25
     }
 
-    // 5. 指导学生纪念名录框（无手机号与学号，保护隐私）
+    // 5. 敬献圣诞祝愿的指导本科生名录框（无手机号与学号，保护隐私）
     if (stus.length) {
       y += 16
       const bx = pad + 26
@@ -1231,7 +1204,7 @@ async function generateChristmasCard() {
 
       ctx.fillStyle = '#14532d'
       ctx.font = `bold 11px ${fontFamily}`
-      ctx.fillText('2026 级本科生导师制 · 指导学生纪念名录', bx + 13, y + 21)
+      ctx.fillText('敬献圣诞祝愿的 2026 级指导本科生', bx + 13, y + 21)
 
       let sy = y + 36
       stus.forEach((s: any, idx: number) => {
@@ -1291,33 +1264,29 @@ async function generateChristmasCard() {
     ctx.fillStyle = '#fff3cf'
     ctx.font = `bold 9.5px ${serifFamily}`
     ctx.fillText('大禹学院', sealX, sealY - 2)
-    ctx.fillText('冬日祝愿', sealX, sealY + 8.5)
+    ctx.fillText('圣诞敬贺', sealX, sealY + 8.5)
     ctx.font = 'bold 6.2px Consolas, monospace'
     ctx.fillStyle = '#f5df9e'
     ctx.fillText('2026.12.25', sealX, sealY + 17)
 
-    // 右侧导师署名
+    // 右侧学生联名落款（自动缩放/换行，与左侧印章保持至少 16px 安全间距）
     const rx = W - pad - 30
     ctx.textAlign = 'right'
     ctx.fillStyle = '#0b2e59'
-    ctx.font = `bold 15px ${serifFamily}`
-    ctx.fillText(`指导教师：${m.name}`, rx, y + 20)
+    ctx.font = `bold ${sigFontSize}px ${serifFamily}`
+    let sigY = y + 22
+    for (const sl of sigLines) {
+      ctx.fillText(sl, rx, sigY)
+      sigY += sigLineH
+    }
 
     ctx.fillStyle = '#475569'
     ctx.font = `11px ${fontFamily}`
-    ctx.fillText(`${m.title || '指导教师'} · ${m.college || ''}`, rx, y + 38)
-
-    ctx.fillStyle = '#0e6ba8'
-    ctx.font = `10.5px ${fontFamily}`
-    if (m.email) {
-      ctx.fillText(`邮箱：${m.email}`, rx, y + 55)
-    } else {
-      ctx.fillText(`${m.direction_name}方向`, rx, y + 55)
-    }
+    ctx.fillText(`河海大学大禹学院 · ${m.direction_name}方向指导本科生`, rx, sigY + 2)
 
     ctx.fillStyle = '#991b1b'
     ctx.font = `bold 10.5px ${fontFamily}`
-    ctx.fillText('2026 年 12 月 25 日 · 圣诞节', rx, y + 73)
+    ctx.fillText('2026 年 12 月 25 日 · 圣诞节', rx, sigY + 21)
 
     // 底部外框铭文
     ctx.textAlign = 'center'
@@ -2360,91 +2329,8 @@ onBeforeUnmount(() => {
   color: #fde68a;
 }
 
-.xmas-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: rgba(5, 18, 14, 0.56);
-  border: 1px solid rgba(245, 223, 158, 0.28);
-}
-
-.xmas-preset-row {
-  display: flex;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-
-.xmas-preset-btn {
-  padding: 3px 11px;
-  border-radius: 999px;
-  border: 1px solid rgba(245, 223, 158, 0.38);
-  background: rgba(255, 255, 255, 0.05);
-  color: #fde68a;
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.xmas-preset-btn.active {
-  background: linear-gradient(90deg, #f5df9e, #e5c782);
-  color: #143326;
-  font-weight: 700;
-  border-color: #f5df9e;
-}
-
-.xmas-textarea {
-  width: 100%;
-  resize: vertical;
-  min-height: 62px;
-  max-height: 110px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(245, 223, 158, 0.32);
-  background: rgba(255, 252, 245, 0.08);
-  color: #fffdf5;
-  font-size: 12.5px;
-  line-height: 1.55;
-  outline: none;
-  font-family: inherit;
-}
-
-.xmas-textarea:focus {
-  border-color: rgba(245, 223, 158, 0.8);
-}
-
-.xmas-editor-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.xmas-hint {
-  font-size: 11px;
-  color: rgba(245, 223, 158, 0.72);
-}
-
-.xmas-refresh-btn {
-  flex-shrink: 0;
-  padding: 4px 12px;
-  border-radius: 7px;
-  border: 1px solid rgba(245, 223, 158, 0.56);
-  background: rgba(153, 27, 27, 0.55);
-  color: #fff7df;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.xmas-refresh-btn:disabled {
-  opacity: 0.65;
-  cursor: wait;
-}
-
 .xmas-pm-img {
-  max-height: 48vh;
+  max-height: 70vh;
 }
 
 .xmas-loading {
