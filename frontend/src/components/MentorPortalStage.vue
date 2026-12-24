@@ -175,7 +175,7 @@
                 <rect x="9" y="9" width="11" height="11" rx="2" />
                 <path d="M5 15V6a2 2 0 0 1 2-2h9" stroke-linecap="round" />
               </svg>
-              <span>一键复制全部联系方式</span>
+              <span>复制全部联系方式</span>
             </button>
           </div>
         </div>
@@ -1766,8 +1766,23 @@ onBeforeUnmount(() => {
   }
   .crest-action-bar .ghost-gold-btn {
     flex: 1;
-    padding: 0 10px;
+    padding: 0 8px;
     font-size: 12px;
+    white-space: nowrap;
+  }
+  .dock-val.mail-val {
+    font-size: 11.5px;
+  }
+  .dock-btn {
+    padding: 3px 7px;
+    font-size: 11px;
+  }
+  .namecard-preview {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .nc-edit-btn {
+    width: 100%;
   }
   .scholar-grid,
   .profile-form,
