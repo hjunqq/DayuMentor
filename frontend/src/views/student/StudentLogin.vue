@@ -184,7 +184,11 @@ async function onSubmit() {
       activity_slug: (route.query.activity as string) || activity.value?.public_slug || undefined,
     })
     auth.setStudentToken(data.access_token)
-    router.replace('/home')
+    try {
+      await router.replace('/home')
+    } catch {
+      window.location.assign('/home')
+    }
   } catch (err) {
     errorMsg.value = extractErrorMessage(err, '学号或手机号后四位不正确')
   } finally {

@@ -62,7 +62,11 @@ async function onLogin() {
     const { data } = await adminApi.post('/auth/admin/login', form)
     auth.setAdminSession(data.access_token, data.user)
     await auth.fetchActivities()
-    router.replace('/admin/dashboard')
+    try {
+      await router.replace('/admin/dashboard')
+    } catch {
+      window.location.assign('/admin/dashboard')
+    }
   } catch (err) {
     errorMsg.value = extractErrorMessage(err, '登录失败')
   } finally {

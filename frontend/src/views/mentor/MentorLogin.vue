@@ -215,7 +215,11 @@ async function onSubmit() {
       activity_slug: (route.query.activity as string) || activity.value?.public_slug || undefined,
     })
     auth.setMentorToken(data.access_token)
-    router.replace('/mentor/home')
+    try {
+      await router.replace('/mentor/home')
+    } catch {
+      window.location.assign('/mentor/home')
+    }
   } catch (err: any) {
     const detail = err?.response?.data?.detail
     if (err?.response?.status === 409 && detail?.colleges?.length) {

@@ -6,6 +6,7 @@
 .env.*.local
 data/real/
 *导师分配*.xlsx
+*导师查询码*.xlsx
 *.xls
 *.csv
 *.db

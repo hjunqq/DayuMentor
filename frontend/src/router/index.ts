@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { ADMIN_TOKEN_KEY, MENTOR_TOKEN_KEY, STUDENT_TOKEN_KEY } from '@/api/http'
+import MentorLogin from '@/views/mentor/MentorLogin.vue'
+import MentorHome from '@/views/mentor/MentorHome.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -53,12 +55,12 @@ const router = createRouter({
     {
       path: '/mentor/login',
       name: 'MentorLogin',
-      component: () => import('@/views/mentor/MentorLogin.vue'),
+      component: MentorLogin,
     },
     {
       path: '/mentor/home',
       name: 'MentorHome',
-      component: () => import('@/views/mentor/MentorHome.vue'),
+      component: MentorHome,
       meta: { role: 'mentor' },
     },
 
@@ -103,6 +105,42 @@ router.beforeEach((to) => {
     return { path: '/admin/login' }
   }
   return true
+})
+
+const CHUNK_RELOAD_KEY = 'dayumentor_chunk_reload_at'
+
+function shouldReloadForChunkError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '')
+  return (
+    msg.includes('Failed to fetch dynamically imported module') ||
+    msg.includes('Importing a module script failed') ||
+    msg.includes('Unable to preload CSS')
+  )
+}
+
+function triggerSingleReload(targetPath?: string) {
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0')
+    const now = Date.now()
+    if (now - last < 10_000) return
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now))
+  } catch {
+    // ignore storage quota errors
+  }
+  window.location.assign(targetPath || window.location.href)
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault()
+    triggerSingleReload()
+  })
+}
+
+router.onError((err, to) => {
+  if (shouldReloadForChunkError(err)) {
+    triggerSingleReload(to?.fullPath || window.location.href)
+  }
 })
 
 export default router
