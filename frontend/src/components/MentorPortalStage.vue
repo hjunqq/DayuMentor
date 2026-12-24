@@ -102,7 +102,7 @@
               </div>
             </div>
 
-            <!-- 右区：发光结对勋章 + 动态朱红礼聘印章 -->
+            <!-- 右区：发光指导勋章 + 动态朱红礼聘印章 -->
             <div class="crest-right">
               <div class="medal-ring-box">
                 <svg viewBox="0 0 132 132" class="medal-svg" aria-hidden="true">
@@ -127,7 +127,7 @@
                   />
                 </svg>
                 <div class="medal-inner">
-                  <span class="medal-kicker">结对学子</span>
+                  <span class="medal-kicker">指导学生</span>
                   <strong class="medal-num tabular-nums">{{ overview.students.length }}</strong>
                   <span class="medal-unit">位本科生</span>
                 </div>
@@ -152,7 +152,7 @@
                 <rect x="3" y="4" width="18" height="16" rx="2" />
                 <path d="M8 10h8M8 14h5" stroke-linecap="round" />
               </svg>
-              <span>{{ generatingPoster ? '正在渲染典藏海报...' : '生成荣任聘书暨学子名录海报' }}</span>
+              <span>{{ generatingPoster ? '正在渲染典藏海报...' : '生成导师聘书暨指导学生名单海报' }}</span>
             </button>
             <button
               v-if="overview.students.length"
@@ -163,7 +163,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" class="btn-ico">
                 <path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
-              <span>导出名录 (.csv)</span>
+              <span>导出名单 (.csv)</span>
             </button>
             <button
               v-if="overview.students.length"
@@ -181,13 +181,13 @@
         </div>
       </section>
 
-      <!-- ================= 第二幕：门下结对学子名录（双栏流光档案卡） ================= -->
+      <!-- ================= 第二幕：指导本科生名单（双栏流光档案卡） ================= -->
       <section class="dossier-section">
         <div class="block-heading">
           <div class="bh-left">
             <span class="bh-bar"></span>
             <div>
-              <h2>门下结对学子名录</h2>
+              <h2>指导本科生名单</h2>
               <p>共 {{ overview.students.length }} 位本科生 · 经阳光纯随机抽签事务唯一锁定，仅您本人与教务可见</p>
             </div>
           </div>
@@ -353,7 +353,7 @@
           <span>长按海报可保存至手机相册，或点击下方按钮下载超清 PNG</span>
           <button type="button" class="pm-close" @click="posterUrl = ''">关闭</button>
         </div>
-        <img :src="posterUrl" alt="大禹学院导师荣任聘书暨学子名录海报" class="pm-img" />
+        <img :src="posterUrl" alt="大禹学院本科生指导教师聘书暨指导学生名单海报" class="pm-img" />
         <a :href="posterUrl" :download="posterFilename" class="gold-shimmer-btn pm-dl">
           下载 3× 超清荣任聘书海报
         </a>
@@ -478,7 +478,7 @@ function copyAllContacts() {
   if (!props.overview?.students?.length) return
   const m = props.overview.mentor
   const lines = [
-    `【河海大学大禹学院 · ${m.name} 导师结对本科生名单】`,
+    `【河海大学大禹学院 · ${m.name} 导师指导本科生名单】`,
     ...props.overview.students.map((s: any, i: number) =>
       `${i + 1}. ${s.name} | ${s.student_no} | ${s.major_name}${s.class_name ? ' ' + s.class_name : ''} | 手机:${s.phone || '未填'} | 邮箱:${s.email || '未填'}`
     ),
@@ -622,7 +622,7 @@ async function generateAppointmentPoster() {
     y += 25
     ctx.font = 'bold 13.5px "Microsoft YaHei", sans-serif'
     ctx.fillStyle = '#0E6BA8'
-    ctx.fillText(`暨门下结对本科生名录（共 ${stus.length} 人）`, W / 2, y)
+    ctx.fillText(`暨指导本科生名单（共 ${stus.length} 人）`, W / 2, y)
     y += 20
 
     ctx.fillStyle = '#64748B'
@@ -661,7 +661,7 @@ async function generateAppointmentPoster() {
 
     ctx.fillStyle = '#64748B'
     ctx.font = '10.5px "Microsoft YaHei", sans-serif'
-    ctx.fillText('谨聘请您担任本科生指导教师，悉心指导下列结对学子：', W / 2, y)
+    ctx.fillText('谨聘请您担任本科生指导教师，指导本科生名单如下：', W / 2, y)
     y += 18
 
     // 学生名录卡片
@@ -1236,7 +1236,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-/* ====== 第二幕：门下结对学子名录 ====== */
+/* ====== 第二幕：指导本科生名单 ====== */
 .dossier-section,
 .profile-card {
   border-radius: 18px;
