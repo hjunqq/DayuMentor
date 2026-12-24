@@ -636,6 +636,12 @@ def archive_activity(activity_id: int, request: Request, admin: Admin = Depends(
     return _transition_status(db, request, admin, activity_id, (ActivityStatus.ENDED, ActivityStatus.DRAFT, ActivityStatus.READY), ActivityStatus.ARCHIVED, "ACTIVITY_ARCHIVE")
 
 
+@router.post("/activities/{activity_id}/unarchive")
+def unarchive_activity(activity_id: int, request: Request, admin: Admin = Depends(get_current_admin), db: Session = Depends(get_db)):
+    """将已归档活动安全退回「已结束（ENDED）」状态：抽签继续锁定不可抽，但开放学生端与导师端只读登录查询。"""
+    return _transition_status(db, request, admin, activity_id, (ActivityStatus.ARCHIVED,), ActivityStatus.ENDED, "ACTIVITY_UNARCHIVE")
+
+
 @router.get("/activities/{activity_id}/makeup-draw/preview")
 def makeup_draw_preview(
     activity_id: int,
@@ -912,6 +918,9 @@ def results_by_student(
             "student_id": s.id,
             "student_no": s.student_no,
             "name": s.name,
+            "class_name": s.class_name or "",
+            "phone": s.phone or "",
+            "email": s.email or "",
             "major_name": majors[s.major_id].name if s.major_id in majors else "",
             "is_simulated": s.is_simulated,
             "required_count": sum(t.required_count for t in st_tasks),
@@ -925,6 +934,9 @@ def results_by_student(
                     "college": mentors[r.mentor_id].college if r.mentor_id in mentors else "",
                     "title": mentors[r.mentor_id].title if r.mentor_id in mentors else "",
                     "sub_group": (mentors[r.mentor_id].sub_group or "") if r.mentor_id in mentors else "",
+                    "mentor_email": (mentors[r.mentor_id].email or "") if r.mentor_id in mentors else "",
+                    "mentor_phone": (mentors[r.mentor_id].phone or "") if r.mentor_id in mentors else "",
+                    "mentor_office": (mentors[r.mentor_id].office or "") if r.mentor_id in mentors else "",
                     "source": r.source.value,
                     "remark": r.remark or "",
                     "drawn_at": r.created_at.isoformat(),
@@ -971,6 +983,9 @@ def results_by_mentor(
             "college": mt.college,
             "title": mt.title,
             "sub_group": mt.sub_group or "",
+            "email": mt.email or "",
+            "phone": mt.phone or "",
+            "office": mt.office or "",
             "min_students": mt.min_students,
             "max_students": mt.max_students,
             "allocated_tickets": mt.allocated_tickets,
@@ -980,6 +995,9 @@ def results_by_mentor(
                 {
                     "student_no": students[r.student_id].student_no if r.student_id in students else "",
                     "student_name": students[r.student_id].name if r.student_id in students else "",
+                    "class_name": (students[r.student_id].class_name or "") if r.student_id in students else "",
+                    "phone": (students[r.student_id].phone or "") if r.student_id in students else "",
+                    "email": (students[r.student_id].email or "") if r.student_id in students else "",
                     "major_name": majors[r.major_id].name if r.major_id in majors else "",
                     "source": r.source.value,
                     "remark": r.remark or "",

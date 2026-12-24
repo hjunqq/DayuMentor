@@ -734,6 +734,7 @@ def import_students_excel(
     c_class = col("班级")
     c_code = col("验证码")
     c_phone = col("手机", "电话")
+    c_email = col("邮箱", "邮件", "email", "Email")
 
     if c_no is None or c_name is None or (c_major is None and c_class is None):
         raise ValueError("模板缺少必填列：学号、姓名，以及专业或班级（至少其一）")
@@ -764,9 +765,11 @@ def import_students_excel(
             errors.append(f"第{row_num}行无法识别专业「{maj_key or cls_name}」")
             continue
 
+        raw_phone = _cell_str(r[c_phone]) if c_phone is not None and c_phone < len(r) else ""
+        raw_email = _cell_str(r[c_email]) if c_email is not None and c_email < len(r) else ""
         raw_code = _cell_str(r[c_code]).upper() if c_code is not None and c_code < len(r) else ""
         if not raw_code and c_phone is not None and c_phone < len(r):
-            phone_str = _cell_str(r[c_phone])
+            phone_str = raw_phone
             digits = re.sub(r"\D+", "", phone_str)
             if digits:
                 if len(digits) < 4:
@@ -794,6 +797,10 @@ def import_students_excel(
                 ensure_student_default_tasks(db, existing)
             existing.name = name
             existing.class_name = cls_name
+            if raw_phone:
+                existing.phone = raw_phone
+            if raw_email:
+                existing.email = raw_email
             if raw_code:
                 existing.access_code_hash = hash_access_code(raw_code)
                 existing.access_code_cipher = encrypt_access_code(raw_code)
@@ -808,6 +815,8 @@ def import_students_excel(
                 student_no=sno,
                 name=name,
                 class_name=cls_name,
+                phone=raw_phone,
+                email=raw_email,
                 access_code_hash=hash_access_code(code),
                 access_code_cipher=encrypt_access_code(code),
                 is_simulated=is_simulated,
@@ -929,7 +938,8 @@ def export_report_excel(db: Session, activity: Activity, report_type: str) -> tu
                 if d and mt:
                     src_tag = "·定向备案" if rec.source.value == "PRE_ASSIGNED" else ""
                     grp_tag = f"/{mt.sub_group}组" if mt.sub_group else ""
-                    detail_parts.append(f"[{d.name}{src_tag}] {mt.name}（{mt.title}/{mt.college}{grp_tag}）")
+                    mail_tag = f"/{mt.email}" if mt.email else ""
+                    detail_parts.append(f"[{d.name}{src_tag}] {mt.name}（{mt.title}/{mt.college}{grp_tag}{mail_tag}）")
             rows.append([i, s.student_no, s.name, major_map[s.major_id].name if s.major_id in major_map else "", req, comp, status, "；".join(detail_parts)])
         _style_sheet(ws, f"{activity.name} — 学生导师分配总表", f"导出时间：{now_str}  |  学生总数：{len(students)}  |  已建立关系：{len(records)} 组", headers, rows, center_cols={1, 2, 4, 5, 6, 7})
         return "学生导师分配总表.xlsx", _wb_to_bytes(wb)
@@ -962,7 +972,7 @@ def export_report_excel(db: Session, activity: Activity, report_type: str) -> tu
     if report_type == "mentor-students":
         ws = wb.active
         ws.title = "导师指导学生名单"
-        headers = ["序号", "导师编号", "导师姓名", "导师方向", "所属学院", "职称", "已分配人数", "指导学生明细"]
+        headers = ["序号", "导师编号", "导师姓名", "导师方向", "所属学院", "职称", "导师邮箱", "已分配人数", "指导学生明细"]
         rows = []
         for i, mt in enumerate(mentors, start=1):
             m_recs = recs_by_mentor.get(mt.id, [])
@@ -971,7 +981,14 @@ def export_report_excel(db: Session, activity: Activity, report_type: str) -> tu
                 st = student_map.get(rec.student_id)
                 maj = major_map.get(rec.major_id)
                 if st:
-                    st_labels.append(f"{st.name}({st.student_no}/{maj.name if maj else ''})")
+                    extras = [maj.name if maj else ""]
+                    if st.class_name:
+                        extras.append(st.class_name)
+                    if st.phone:
+                        extras.append(st.phone)
+                    if st.email:
+                        extras.append(st.email)
+                    st_labels.append(f"{st.name}({st.student_no}/{'/'.join(x for x in extras if x)})")
             rows.append([
                 i,
                 mt.mentor_code,
@@ -979,16 +996,17 @@ def export_report_excel(db: Session, activity: Activity, report_type: str) -> tu
                 dir_map[mt.direction_id].name if mt.direction_id in dir_map else "",
                 mt.college,
                 mt.title,
+                mt.email or "",
                 len(m_recs),
                 "、".join(st_labels),
             ])
-        _style_sheet(ws, f"{activity.name} — 导师指导学生名单", f"导出时间：{now_str}  |  导师总数：{len(mentors)}  |  关系总数：{len(records)}", headers, rows, center_cols={1, 2, 4, 6, 7})
+        _style_sheet(ws, f"{activity.name} — 导师指导学生名单", f"导出时间：{now_str}  |  导师总数：{len(mentors)}  |  关系总数：{len(records)}", headers, rows, center_cols={1, 2, 4, 6, 8})
         return "导师指导学生名单.xlsx", _wb_to_bytes(wb)
 
     if report_type == "mentor-workload":
         ws = wb.active
         ws.title = "导师工作量统计表"
-        headers = ["序号", "导师编号", "姓名", "方向", "学院", "职称", "专业分组", "最低人数", "最高人数", "权重", "签池获签", "已分配", "是否达标"]
+        headers = ["序号", "导师编号", "姓名", "方向", "学院", "职称", "电子邮箱", "专业分组", "最低人数", "最高人数", "权重", "签池获签", "已分配", "是否达标"]
         rows = []
         for i, mt in enumerate(mentors, start=1):
             assigned = len(recs_by_mentor.get(mt.id, []))
@@ -996,12 +1014,12 @@ def export_report_excel(db: Session, activity: Activity, report_type: str) -> tu
             rows.append([
                 i, mt.mentor_code, mt.name,
                 dir_map[mt.direction_id].name if mt.direction_id in dir_map else "",
-                mt.college, mt.title,
+                mt.college, mt.title, mt.email or "",
                 f"{mt.sub_group}组" if mt.sub_group else "—",
                 mt.min_students, mt.max_students, float(mt.weight),
                 mt.allocated_tickets, assigned, ok_text,
             ])
-        _style_sheet(ws, f"{activity.name} — 导师工作量统计表", f"导出时间：{now_str}  |  参与导师：{sum(1 for m in mentors if m.is_participating)} 人", headers, rows, center_cols={1, 2, 4, 6, 7, 8, 9, 10, 11, 12, 13})
+        _style_sheet(ws, f"{activity.name} — 导师工作量统计表", f"导出时间：{now_str}  |  参与导师：{sum(1 for m in mentors if m.is_participating)} 人", headers, rows, center_cols={1, 2, 4, 6, 8, 9, 10, 11, 12, 13, 14})
         return "导师工作量统计表.xlsx", _wb_to_bytes(wb)
 
     if report_type == "incomplete-students":
@@ -1054,3 +1072,228 @@ def export_report_excel(db: Session, activity: Activity, report_type: str) -> tu
         return "抽签记录明细表.xlsx", _wb_to_bytes(wb)
 
     raise ValueError(f"不支持的报表类型: {report_type}")
+
+
+def build_mentor_contacts_template_bytes(db: Session | None = None, activity: Activity | None = None) -> bytes:
+    """生成导师邮箱/联系方式与查询码导入模板；若指定活动则自动预填现有导师名单（含编号精准防重名）。"""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "导师联系信息"
+    headers = ["导师编号", "导师方向", "所属学院", "姓名", "职称", "电子邮箱", "联系电话", "办公地点/备注", "自定义查询码(选填)"]
+    rows: list[list[Any]] = []
+    if db is not None and activity is not None:
+        dirs = {d.id: d for d in db.scalars(select(Direction).where(Direction.activity_id == activity.id)).all()}
+        mentors = db.scalars(
+            select(Mentor).where(Mentor.activity_id == activity.id).order_by(Mentor.direction_id, Mentor.mentor_code)
+        ).all()
+        for m in mentors:
+            rows.append([
+                m.mentor_code,
+                dirs[m.direction_id].name if m.direction_id in dirs else "",
+                m.college,
+                m.name,
+                m.title,
+                m.email or "",
+                m.phone or "",
+                m.office or "",
+                "",
+            ])
+        title = f"{activity.name} — 导师邮箱与联系方式维护表"
+        subtitle = "填写「电子邮箱」「联系电话」「办公地点/备注」后导回系统即可同步给学生与导师端（不改变任何签池或分配结果）。查询码留空则保持原查询码不变。"
+    else:
+        rows = [["SW-001", "水文", "水文院", "示例导师", "教授", "teacher@hhu.edu.cn", "13800000000", "闻天馆 301", ""]]
+        title = "导师邮箱与联系方式导入模板"
+        subtitle = "优先按「导师编号」精确匹配；若无编号，则按「姓名+学院」或「姓名+方向」匹配（跨院同名导师请务必填写编号或学院）。"
+    _style_sheet(ws, title, subtitle, headers, rows, landscape=True, center_cols={1, 2, 3, 5, 9})
+    return _wb_to_bytes(wb)
+
+
+def _college_matches(a: str, b: str) -> bool:
+    a, b = (a or "").strip(), (b or "").strip()
+    if not a or not b:
+        return False
+    return a == b or a in b or b in a
+
+
+def import_mentor_contacts_excel(
+    db: Session,
+    *,
+    activity_id: int,
+    file_bytes: bytes,
+    use_phone_last4: bool = False,
+) -> dict[str, Any]:
+    """安全导入导师邮箱、电话、办公地点及可选查询码（绝不修改名额、分组或抽签结果）。"""
+    rows = _read_tabular_rows(file_bytes)
+    if not rows:
+        raise ValueError("表格为空")
+
+    header_idx = 0
+    headers: dict[str, int] = {}
+    for i, r in enumerate(rows[:6]):
+        vals = [_cell_str(x) for x in r]
+        if any("姓名" in v or "编号" in v for v in vals) and any("邮箱" in v or "邮件" in v or "mail" in v.lower() or "电话" in v or "手机" in v or "查询码" in v for v in vals):
+            header_idx = i
+            headers = {h: idx for idx, h in enumerate(vals)}
+            break
+    if not headers:
+        for i, r in enumerate(rows[:6]):
+            vals = [_cell_str(x) for x in r]
+            if any("姓名" in v for v in vals):
+                header_idx = i
+                headers = {h: idx for idx, h in enumerate(vals)}
+                break
+
+    def col(*keys: str) -> int | None:
+        for h, idx in headers.items():
+            hl = h.lower()
+            if any(k.lower() in hl for k in keys):
+                return idx
+        return None
+
+    c_code = col("唯一编号", "导师编号", "编号")
+    c_name = col("姓名")
+    c_college = col("学院")
+    c_dir = col("方向")
+    c_email = col("邮箱", "邮件", "email", "e-mail")
+    c_phone = col("手机", "电话", "联系方式")
+    c_office = col("办公", "备注", "地点", "微信")
+    c_access = col("查询码", "登录码", "验证码", "工号")
+
+    if c_code is None and c_name is None:
+        raise ValueError("未识别到「导师编号」或「姓名」列")
+
+    dirs = {d.id: d for d in db.scalars(select(Direction).where(Direction.activity_id == activity_id)).all()}
+    mentors = db.scalars(select(Mentor).where(Mentor.activity_id == activity_id)).all()
+    by_code = {m.mentor_code.strip().lower(): m for m in mentors}
+    by_name: dict[str, list[Mentor]] = {}
+    for m in mentors:
+        by_name.setdefault(m.name.strip(), []).append(m)
+
+    updated = 0
+    skipped = 0
+    errors: list[str] = []
+    preview_rows: list[dict[str, Any]] = []
+
+    for row_num, r in enumerate(rows[header_idx + 1 :], start=header_idx + 2):
+        code = _cell_str(r[c_code]) if c_code is not None and c_code < len(r) else ""
+        name = _cell_str(r[c_name]) if c_name is not None and c_name < len(r) else ""
+        college = _cell_str(r[c_college]) if c_college is not None and c_college < len(r) else ""
+        dir_txt = _cell_str(r[c_dir]) if c_dir is not None and c_dir < len(r) else ""
+        email = _cell_str(r[c_email]) if c_email is not None and c_email < len(r) else ""
+        phone = _cell_str(r[c_phone]) if c_phone is not None and c_phone < len(r) else ""
+        office = _cell_str(r[c_office]) if c_office is not None and c_office < len(r) else ""
+        access = _cell_str(r[c_access]).upper() if c_access is not None and c_access < len(r) else ""
+
+        if not code and not name:
+            continue
+        if not email and not phone and not office and not access:
+            skipped += 1
+            continue
+        if email and "@" not in email:
+            errors.append(f"第{row_num}行邮箱格式不正确：{email}")
+            continue
+
+        target: Mentor | None = None
+        if code and code.lower() in by_code:
+            target = by_code[code.lower()]
+        elif name:
+            cands = by_name.get(name, [])
+            if len(cands) == 1:
+                target = cands[0]
+            elif len(cands) > 1:
+                if college:
+                    cands = [m for m in cands if _college_matches(m.college, college)]
+                if len(cands) > 1 and dir_txt:
+                    cands = [
+                        m for m in cands
+                        if m.direction_id in dirs and (dir_txt in dirs[m.direction_id].name or dirs[m.direction_id].name in dir_txt)
+                    ]
+                if len(cands) == 1:
+                    target = cands[0]
+                elif len(cands) > 1:
+                    errors.append(f"第{row_num}行存在同名导师「{name}」，请补充导师编号或所属学院后重试")
+                    continue
+
+        if not target:
+            errors.append(f"第{row_num}行未匹配到导师：{code or name}")
+            continue
+
+        if email:
+            target.email = email
+        if phone:
+            target.phone = phone
+        if office:
+            target.office = office
+
+        new_code = access
+        if not new_code and use_phone_last4 and phone:
+            digits = re.sub(r"\D+", "", phone)
+            if len(digits) >= 4:
+                new_code = digits[-4:]
+        if new_code:
+            if len(new_code) < 4 or len(new_code) > 32:
+                errors.append(f"第{row_num}行查询码长度需为 4～32 位：{new_code}")
+                continue
+            target.access_code_hash = hash_access_code(new_code)
+            target.access_code_cipher = encrypt_access_code(new_code)
+
+        updated += 1
+        if len(preview_rows) < 20:
+            preview_rows.append({
+                "mentor_code": target.mentor_code,
+                "name": target.name,
+                "college": target.college,
+                "direction_name": dirs[target.direction_id].name if target.direction_id in dirs else "",
+                "email": target.email,
+                "phone": target.phone,
+                "office": target.office,
+                "code_updated": bool(new_code),
+            })
+
+    db.flush()
+    return {
+        "updated": updated,
+        "skipped": skipped,
+        "errors": errors,
+        "preview_rows": preview_rows,
+    }
+
+
+def export_mentor_codes_excel(db: Session, activity: Activity, login_url: str = "") -> bytes:
+    """导出公文级导师登录查询码与联系方式分发单。"""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "导师查询码分发单"
+    dirs = {d.id: d for d in db.scalars(select(Direction).where(Direction.activity_id == activity.id)).all()}
+    mentors = db.scalars(
+        select(Mentor)
+        .where(Mentor.activity_id == activity.id, Mentor.is_participating.is_(True))
+        .order_by(Mentor.direction_id, Mentor.mentor_code)
+    ).all()
+    headers = ["序号", "导师编号", "姓名", "方向", "所属学院", "职称", "电子邮箱", "联系电话", "已分配学生数", "专属查询码", "登录地址"]
+    rows = []
+    for i, m in enumerate(mentors, start=1):
+        plain_code = decrypt_access_code(m.access_code_cipher) if m.access_code_cipher else ""
+        rows.append([
+            i,
+            m.mentor_code,
+            m.name,
+            dirs[m.direction_id].name if m.direction_id in dirs else "",
+            m.college,
+            m.title,
+            m.email or "",
+            m.phone or "",
+            m.drawn_count,
+            plain_code or "尚未生成",
+            login_url,
+        ])
+    _style_sheet(
+        ws,
+        f"{activity.name} — 导师查询码与联系方式分发单",
+        f"导出时间：{_fmt_cn_time()}  |  导师人数：{len(rows)}  |  请按导师本人私密分发查询码，导师可凭姓名（或编号）+查询码登录查看本人指导学生。",
+        headers,
+        rows,
+        landscape=True,
+        center_cols={1, 2, 4, 6, 9, 10},
+    )
+    return _wb_to_bytes(wb)

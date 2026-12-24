@@ -56,6 +56,15 @@
                   </span>
                 </div>
                 <div class="seat-meta">{{ r.mentor_title }} · {{ r.mentor_college }}<template v-if="r.mentor_sub_group"> · 第{{ r.mentor_sub_group }}组</template></div>
+                <div class="seat-contact">
+                  <template v-if="r.mentor_email">
+                    <a :href="`mailto:${r.mentor_email}`" class="seat-mail">{{ r.mentor_email }}</a>
+                    <button type="button" class="seat-copy-btn" @click="copyText(r.mentor_email)">复制邮箱</button>
+                  </template>
+                  <span v-else class="seat-mail-pending">导师邮箱：待学院公布</span>
+                  <span v-if="r.mentor_phone" class="seat-extra">电话：{{ r.mentor_phone }}</span>
+                  <span v-if="r.mentor_office" class="seat-extra">{{ r.mentor_office }}</span>
+                </div>
                 <div v-if="r.ticket_code" class="seat-ticket mono">签号：{{ r.ticket_code }}</div>
               </div>
               <span class="seat-seq tabular-nums">#{{ r.draw_seq }}</span>
@@ -89,6 +98,25 @@
           微信内置浏览器中可点击保存后长按弹出的高清海报保存到手机相册。
         </p>
       </div>
+
+      <!-- 学生补充本人联系方式（供指导教师在导师端查看） -->
+      <section class="student-contact-card">
+        <div class="sc-head">
+          <div>
+            <h3>我的联系方式（供指导教师联系您）</h3>
+            <p>保存后，您抽中的导师可在导师端同步看到您的手机号与邮箱</p>
+          </div>
+          <span v-if="contactSaved" class="sc-saved-pill">已保存</span>
+        </div>
+        <form class="sc-form" @submit.prevent="saveMyContact">
+          <input v-model.trim="contactForm.phone" type="tel" placeholder="本人手机号" />
+          <input v-model.trim="contactForm.email" type="email" placeholder="本人常用电子邮箱（选填）" />
+          <button type="submit" class="sc-submit" :disabled="savingContact">
+            {{ savingContact ? '保存中...' : '保存联系方式' }}
+          </button>
+        </form>
+      </section>
+      <div v-if="toastText" class="result-toast">{{ toastText }}</div>
     </main>
 
     <FairnessPublicDrawer
@@ -115,7 +143,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import StarlightWaterBg from '@/components/StarlightWaterBg.vue'
 import FairnessPublicDrawer from '@/components/FairnessPublicDrawer.vue'
@@ -129,6 +157,45 @@ const errorMsg = ref('')
 const saving = ref(false)
 const previewUrl = ref('')
 const fairnessOpen = ref(false)
+const contactForm = reactive({ phone: '', email: '' })
+const savingContact = ref(false)
+const contactSaved = ref(false)
+const toastText = ref('')
+
+function showToast(msg: string) {
+  toastText.value = msg
+  setTimeout(() => {
+    if (toastText.value === msg) toastText.value = ''
+  }, 2200)
+}
+
+async function copyText(val: string) {
+  try {
+    await navigator.clipboard.writeText(val)
+    showToast(`已复制邮箱：${val}`)
+  } catch {
+    showToast(`请手动复制：${val}`)
+  }
+}
+
+async function saveMyContact() {
+  savingContact.value = true
+  contactSaved.value = false
+  try {
+    const { data } = await studentApi.put('/student/me/contact', {
+      phone: contactForm.phone,
+      email: contactForm.email,
+    })
+    contactForm.phone = data.phone || ''
+    contactForm.email = data.email || ''
+    contactSaved.value = true
+    showToast('联系方式已保存，指导教师可同步查看')
+  } catch (err) {
+    showToast(extractErrorMessage(err, '保存失败'))
+  } finally {
+    savingContact.value = false
+  }
+}
 
 function sourceText(src?: string) {
   if (src === 'PRE_ASSIGNED') return '定向备案'
@@ -153,7 +220,8 @@ async function generateImage() {
     const recs = r.records || []
     const scale = 3
     const W = 440
-    const rowH = 68
+    const hasAnyMail = recs.some((rec: any) => Boolean(rec.mentor_email))
+    const rowH = hasAnyMail ? 82 : 68
     const H = 448 + recs.length * (rowH + 10) + 112
     const canvas = document.createElement('canvas')
     canvas.width = W * scale
@@ -321,9 +389,17 @@ async function generateImage() {
       const grpSuffix = rec.mentor_sub_group ? ` · 第${rec.mentor_sub_group}组` : ''
       ctx.fillText(`${rec.mentor_title || ''} · ${rec.mentor_college || ''}${grpSuffix}`, tx + 92, y + 43)
 
+      let nextLineY = y + 58
+      if (rec.mentor_email) {
+        ctx.fillStyle = '#0E6BA8'
+        ctx.font = '10px "Microsoft YaHei", sans-serif'
+        ctx.fillText(`邮箱: ${rec.mentor_email}`, tx + 92, nextLineY)
+        nextLineY += 14
+      }
+
       ctx.fillStyle = '#64748B'
       ctx.font = '9.5px Consolas, monospace'
-      ctx.fillText(`签号: ${rec.ticket_code || '—'}`, tx + 92, y + 58)
+      ctx.fillText(`签号: ${rec.ticket_code || '—'}`, tx + 92, nextLineY)
 
       ctx.textAlign = 'right'
       ctx.fillStyle = '#9c7938'
@@ -372,6 +448,8 @@ onMounted(async () => {
   try {
     const { data } = await studentApi.get('/student/me/result')
     result.value = data
+    contactForm.phone = data.student?.phone || ''
+    contactForm.email = data.student?.email || ''
   } catch (err) {
     errorMsg.value = extractErrorMessage(err, '无法加载最终结果')
   }
@@ -576,6 +654,120 @@ onMounted(async () => {
   font-size: 11.5px;
   color: #475569;
   margin-top: 1px;
+}
+
+.seat-contact {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 11px;
+}
+
+.seat-mail {
+  color: #0e6ba8;
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.seat-copy-btn {
+  border: 1px solid rgba(14, 107, 168, 0.35);
+  background: rgba(14, 107, 168, 0.08);
+  color: #0b4c7a;
+  border-radius: 4px;
+  font-size: 10px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+.seat-mail-pending {
+  color: #94a3b8;
+}
+
+.seat-extra {
+  color: #475569;
+}
+
+.student-contact-card {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(7, 24, 48, 0.88);
+  border: 1px solid rgba(229, 199, 130, 0.32);
+}
+
+.sc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sc-head h3 {
+  margin: 0 0 2px;
+  font-size: 13.5px;
+  color: #f8fbff;
+}
+
+.sc-head p {
+  margin: 0;
+  font-size: 11.5px;
+  color: rgba(186, 210, 238, 0.78);
+}
+
+.sc-saved-pill {
+  font-size: 11px;
+  color: #bbf7d0;
+  background: rgba(22, 163, 74, 0.25);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.sc-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sc-form input {
+  width: 100%;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 197, 255, 0.28);
+  background: rgba(3, 14, 30, 0.72);
+  color: #f8fbff;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.sc-submit {
+  height: 38px;
+  border-radius: 8px;
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  background: rgba(14, 165, 233, 0.18);
+  color: #e0f2fe;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.result-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(8, 28, 56, 0.96);
+  border: 1px solid rgba(245, 223, 158, 0.55);
+  color: #f8fbff;
+  font-size: 12.5px;
+  z-index: 999;
 }
 
 .seat-seq {

@@ -50,6 +50,7 @@
             <el-button v-if="row.status === 'PAUSED'" size="small" link type="success" @click="changeState(row, 'resume', '恢复活动')">恢复</el-button>
             <el-button v-if="row.status === 'ACTIVE' || row.status === 'PAUSED'" size="small" link type="danger" @click="changeState(row, 'end', '结束活动')">结束</el-button>
             <el-button v-if="row.status === 'ENDED'" size="small" link @click="changeState(row, 'archive', '归档活动')">归档</el-button>
+            <el-button v-if="row.status === 'ARCHIVED'" size="small" link type="primary" @click="changeState(row, 'unarchive', '退回已结束（开放师生查询）')">退回已结束</el-button>
           </template>
         </el-table-column>
       </el-table>

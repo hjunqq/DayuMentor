@@ -105,6 +105,8 @@ class StudentCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     class_name: str = ""
     access_code: str | None = None
+    phone: str | None = None
+    email: str | None = None
     is_simulated: bool = False
 
 
@@ -112,7 +114,14 @@ class StudentUpdateRequest(BaseModel):
     major_id: int | None = None
     name: str | None = None
     class_name: str | None = None
+    phone: str | None = None
+    email: str | None = None
     is_active: bool | None = None
+
+
+class StudentSelfContactUpdateRequest(BaseModel):
+    phone: str = Field(default="", max_length=64)
+    email: str = Field(default="", max_length=160)
 
 
 class TaskOverrideRequest(BaseModel):
@@ -134,6 +143,10 @@ class MentorCreateRequest(BaseModel):
     min_students: int = Field(..., ge=0, le=100)
     max_students: int = Field(..., ge=0, le=100)
     weight: float = Field(default=1.0, gt=0, le=1000)
+    email: str | None = None
+    phone: str | None = None
+    office: str | None = None
+    access_code: str | None = None
     is_participating: bool = True
     is_simulated: bool = False
 
@@ -147,7 +160,37 @@ class MentorUpdateRequest(BaseModel):
     min_students: int | None = Field(default=None, ge=0, le=100)
     max_students: int | None = Field(default=None, ge=0, le=100)
     weight: float | None = Field(default=None, gt=0, le=1000)
+    email: str | None = None
+    phone: str | None = None
+    office: str | None = None
+    access_code: str | None = None
     is_participating: bool | None = None
+
+
+class MentorLoginRequest(BaseModel):
+    identifier: str = Field(..., min_length=1, max_length=64)
+    access_code: str = Field(..., min_length=4, max_length=32)
+    college: str | None = Field(default=None, max_length=120)
+    activity_slug: str | None = Field(default=None, max_length=64)
+
+
+class MentorSelfContactUpdateRequest(BaseModel):
+    email: str = Field(default="", max_length=160)
+    phone: str = Field(default="", max_length=64)
+    office: str = Field(default="", max_length=160)
+    new_access_code: str | None = Field(default=None, max_length=32)
+
+
+class AdminMentorContactUpdateRequest(BaseModel):
+    email: str | None = Field(default=None, max_length=160)
+    phone: str | None = Field(default=None, max_length=64)
+    office: str | None = Field(default=None, max_length=160)
+    access_code: str | None = Field(default=None, max_length=32)
+
+
+class GenerateMentorCodesRequest(BaseModel):
+    overwrite: bool = False
+    mentor_ids: list[int] | None = None
 
 
 class GeneratePoolsRequest(BaseModel):

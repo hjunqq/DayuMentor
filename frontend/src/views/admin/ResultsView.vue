@@ -43,7 +43,7 @@
                   :type="m.source === 'PRE_ASSIGNED' ? 'warning' : 'primary'"
                   style="margin-right:6px; margin-bottom:2px;"
                 >
-                  [{{ m.direction_name }}] {{ m.mentor_name }}（{{ m.title }}）{{ m.source === 'PRE_ASSIGNED' ? '·备案' : '' }}
+                  [{{ m.direction_name }}] {{ m.mentor_name }}（{{ m.title }}<template v-if="m.mentor_email"> · {{ m.mentor_email }}</template>）{{ m.source === 'PRE_ASSIGNED' ? '·备案' : '' }}
                 </el-tag>
                 <span v-if="!row.mentors.length" style="color:var(--text-muted)">尚未抽签</span>
               </template>
@@ -63,14 +63,20 @@
             <el-table-column prop="mentor_code" label="编号" width="115" />
             <el-table-column prop="name" label="导师姓名" width="140" />
             <el-table-column prop="direction_name" label="方向" width="95" align="center" />
-            <el-table-column prop="college" label="学院" width="110" />
+            <el-table-column prop="college" label="学院" width="100" />
+            <el-table-column prop="email" label="导师邮箱" min-width="160">
+              <template #default="{ row }">
+                <span v-if="row.email" style="font-size:12px;">{{ row.email }}</span>
+                <span v-else style="color:var(--text-muted); font-size:12px;">待录入</span>
+              </template>
+            </el-table-column>
             <el-table-column label="上限 / 实配" width="110" align="center">
               <template #default="{ row }">{{ row.min_students }}~{{ row.max_students }} / <strong>{{ row.drawn_count }}</strong></template>
             </el-table-column>
             <el-table-column label="指导学生名单" min-width="300">
               <template #default="{ row }">
                 <span v-if="row.students.length">
-                  {{ row.students.map((s: any) => `${s.student_name}(${s.student_no})${s.source === 'PRE_ASSIGNED' ? '[备案]' : ''}`).join('、') }}
+                  {{ row.students.map((s: any) => `${s.student_name}(${s.student_no}${s.phone ? '/' + s.phone : ''})${s.source === 'PRE_ASSIGNED' ? '[备案]' : ''}`).join('、') }}
                 </span>
                 <span v-else style="color:var(--text-muted)">暂无</span>
               </template>

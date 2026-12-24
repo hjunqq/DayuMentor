@@ -7,6 +7,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_client_ip, get_current_admin, get_request_id
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import encrypt_access_code, generate_access_code, hash_access_code
 from app.models.entities import (
@@ -24,10 +25,12 @@ from app.models.entities import (
     TaskOverrideType,
 )
 from app.schemas import (
+    AdminMentorContactUpdateRequest,
     AssignExtraQuotaRequest,
     DirectionCreateRequest,
     DirectionUpdateRequest,
     GenerateCodesRequest,
+    GenerateMentorCodesRequest,
     LockExtraQuotaRequest,
     MajorCreateRequest,
     MajorDirectionsConfigRequest,
@@ -51,9 +54,12 @@ from app.services.draw_service import (
     sync_student_tasks_on_major_change,
 )
 from app.services.excel_service import (
+    build_mentor_contacts_template_bytes,
     build_mentor_template_bytes,
     build_student_template_bytes,
+    export_mentor_codes_excel,
     export_student_codes_excel,
+    import_mentor_contacts_excel,
     import_raw_mentors_excel,
     import_students_excel,
     import_template_mentors_excel,
@@ -737,6 +743,10 @@ def list_mentors(
                 "drawn_count": m.drawn_count,
                 "remaining_tickets": max(0, target_cap - m.drawn_count),
                 "draw_status": st,
+                "email": m.email or "",
+                "phone": m.phone or "",
+                "office": m.office or "",
+                "has_access_code": bool(m.access_code_hash),
             }
             for m, st, target_cap in sliced
         ],
@@ -767,9 +777,16 @@ def create_mentor(
         min_students=body.min_students,
         max_students=body.max_students,
         weight=Decimal(str(body.weight)),
+        email=(body.email or "").strip(),
+        phone=(body.phone or "").strip(),
+        office=(body.office or "").strip(),
         is_participating=body.is_participating,
         is_simulated=body.is_simulated,
     )
+    if body.access_code and body.access_code.strip():
+        ac = body.access_code.strip().upper()
+        m.access_code_hash = hash_access_code(ac)
+        m.access_code_cipher = encrypt_access_code(ac)
     db.add(m)
     invalidate_activity_pools(db, activity_id, [body.direction_id])
     db.flush()
@@ -841,10 +858,16 @@ def get_mentor_students(mentor_id: int, _admin: Admin = Depends(get_current_admi
     return {
         "mentor_code": m.mentor_code,
         "mentor_name": m.name,
+        "mentor_email": m.email or "",
+        "mentor_phone": m.phone or "",
+        "mentor_office": m.office or "",
         "students": [
             {
                 "student_no": students[r.student_id].student_no if r.student_id in students else "",
                 "name": students[r.student_id].name if r.student_id in students else "",
+                "class_name": (students[r.student_id].class_name or "") if r.student_id in students else "",
+                "phone": (students[r.student_id].phone or "") if r.student_id in students else "",
+                "email": (students[r.student_id].email or "") if r.student_id in students else "",
                 "major_name": majors[r.major_id].name if r.major_id in majors else "",
                 "source": r.source.value,
                 "remark": r.remark or "",
@@ -853,6 +876,184 @@ def get_mentor_students(mentor_id: int, _admin: Admin = Depends(get_current_admi
             for r in recs
         ],
     }
+
+
+@router.put("/mentors/{mentor_id}/contact")
+def update_mentor_contact(
+    mentor_id: int,
+    body: AdminMentorContactUpdateRequest,
+    request: Request,
+    admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """锁定/结束后安全更新导师邮箱、电话、办公地点与查询码（不影响签池与抽签结果）。"""
+    m = db.get(Mentor, mentor_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="导师不存在")
+    if body.email is not None:
+        em = body.email.strip()
+        if em and "@" not in em:
+            raise HTTPException(status_code=400, detail="电子邮箱格式不正确")
+        m.email = em
+    if body.phone is not None:
+        m.phone = body.phone.strip()
+    if body.office is not None:
+        m.office = body.office.strip()
+    code_updated = False
+    if body.access_code is not None and body.access_code.strip():
+        ac = body.access_code.strip().upper()
+        if len(ac) < 4 or len(ac) > 32:
+            raise HTTPException(status_code=400, detail="查询码长度需为 4～32 位")
+        m.access_code_hash = hash_access_code(ac)
+        m.access_code_cipher = encrypt_access_code(ac)
+        code_updated = True
+    log_audit(
+        db,
+        activity_id=m.activity_id,
+        actor_type="ADMIN",
+        actor_id=admin.id,
+        actor_name=admin.username,
+        action="ADMIN_MENTOR_CONTACT_UPDATE",
+        target_type="MENTOR",
+        target_id=m.id,
+        request_id=get_request_id(request),
+        ip_address=get_client_ip(request),
+        detail={"mentor_code": m.mentor_code, "email": m.email, "phone_set": bool(m.phone), "office": m.office, "code_updated": code_updated},
+    )
+    db.commit()
+    return {"id": m.id, "email": m.email, "phone": m.phone, "office": m.office, "has_access_code": bool(m.access_code_hash)}
+
+
+@router.get("/templates/mentor-contacts")
+def download_mentor_contacts_template(
+    activity_id: int | None = Query(default=None),
+    _admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    act = db.get(Activity, activity_id) if activity_id else None
+    content = build_mentor_contacts_template_bytes(db if act else None, act)
+    filename = "导师邮箱与联系方式维护表.xlsx" if act else "导师邮箱与联系方式导入模板.xlsx"
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+@router.post("/activities/{activity_id}/mentors/import-contacts")
+async def import_mentor_contacts(
+    activity_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    use_phone_last4: bool = Query(default=False),
+    dry_run: bool = Query(default=False),
+    admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """锁定/结束后仍可安全批量导入导师邮箱、电话、办公地点与可选查询码。"""
+    if not db.get(Activity, activity_id):
+        raise HTTPException(status_code=404, detail="活动不存在")
+    content = await file.read()
+    try:
+        res = import_mentor_contacts_excel(
+            db,
+            activity_id=activity_id,
+            file_bytes=content,
+            use_phone_last4=use_phone_last4,
+        )
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=f"导入失败：{exc}")
+    if dry_run:
+        db.rollback()
+        return {"dry_run": True, **res}
+    log_audit(
+        db,
+        activity_id=activity_id,
+        actor_type="ADMIN",
+        actor_id=admin.id,
+        actor_name=admin.username,
+        action="MENTOR_CONTACTS_IMPORT",
+        target_type="ACTIVITY",
+        target_id=activity_id,
+        request_id=get_request_id(request),
+        ip_address=get_client_ip(request),
+        detail={"filename": file.filename, "updated": res.get("updated"), "skipped": res.get("skipped"), "errors": res.get("errors", [])[:20]},
+    )
+    db.commit()
+    return {"dry_run": False, **res}
+
+
+@router.post("/activities/{activity_id}/mentors/generate-codes")
+def generate_mentor_codes(
+    activity_id: int,
+    body: GenerateMentorCodesRequest,
+    request: Request,
+    admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """批量生成 6 位导师专属查询码（默认不覆盖已有查询码，不影响签池与结果）。"""
+    if not db.get(Activity, activity_id):
+        raise HTTPException(status_code=404, detail="活动不存在")
+    q = select(Mentor).where(Mentor.activity_id == activity_id, Mentor.is_participating.is_(True))
+    if body.mentor_ids:
+        q = q.where(Mentor.id.in_(body.mentor_ids))
+    mentors = db.scalars(q).all()
+    count = 0
+    for m in mentors:
+        if body.overwrite or not m.access_code_cipher:
+            code = generate_access_code(6)
+            m.access_code_hash = hash_access_code(code)
+            m.access_code_cipher = encrypt_access_code(code)
+            count += 1
+    log_audit(
+        db,
+        activity_id=activity_id,
+        actor_type="ADMIN",
+        actor_id=admin.id,
+        actor_name=admin.username,
+        action="MENTOR_CODES_GENERATE",
+        target_type="ACTIVITY",
+        target_id=activity_id,
+        request_id=get_request_id(request),
+        ip_address=get_client_ip(request),
+        detail={"generated_count": count, "overwrite": body.overwrite},
+    )
+    db.commit()
+    return {"message": f"已生成 {count} 位导师专属查询码", "generated_count": count}
+
+
+@router.get("/activities/{activity_id}/mentors/export-codes")
+def export_mentor_codes(
+    activity_id: int,
+    request: Request,
+    admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    act = db.get(Activity, activity_id)
+    if not act:
+        raise HTTPException(status_code=404, detail="活动不存在")
+    login_url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/mentor/login"
+    content = export_mentor_codes_excel(db, act, login_url=login_url)
+    log_audit(
+        db,
+        activity_id=activity_id,
+        actor_type="ADMIN",
+        actor_id=admin.id,
+        actor_name=admin.username,
+        action="MENTOR_CODES_EXPORT",
+        target_type="ACTIVITY",
+        target_id=activity_id,
+        request_id=get_request_id(request),
+        ip_address=get_client_ip(request),
+    )
+    db.commit()
+    filename = quote(f"导师查询码与联系方式分发单_{act.public_slug}.xlsx")
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
 
 
 @router.post("/activities/{activity_id}/mentors/import-raw")

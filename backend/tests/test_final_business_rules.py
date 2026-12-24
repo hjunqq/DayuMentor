@@ -766,3 +766,103 @@ def test_15_k682_review_fixes():
         app.dependency_overrides.clear()
         eng.dispose()
 
+
+def test_16_unarchive_mentor_portal_and_contacts():
+    """验证归档退回 ENDED、锁定态预填/导入导师邮箱（含跨院同名陈娟）、生成查询码、导师端隔离查询及师生联系方式双向同步。"""
+    eng, SessionCls, client = _setup_client()
+    try:
+        with SessionCls() as db:
+            _, act, dirs, majors = _seed_v4_blank_activity(db, "portal-test")
+            act.is_demo = True
+            for c, d in dirs.items():
+                d.is_enabled = c in ("SW", "HJ")
+            for c, m in majors.items():
+                m.is_enabled = c in ("HJ",)
+            m1 = Mentor(activity_id=act.id, direction_id=dirs["HJ"].id, mentor_code="HJ-001", name="陈娟", college="环境院", title="教授", sub_group="1", min_students=1, max_students=1, weight=Decimal("1"))
+            m2 = Mentor(activity_id=act.id, direction_id=dirs["HJ"].id, mentor_code="HJ-002", name="张明", college="环境院", title="副教授", sub_group="2", min_students=1, max_students=1, weight=Decimal("1"))
+            m3 = Mentor(activity_id=act.id, direction_id=dirs["SW"].id, mentor_code="SW-001", name="陈娟", college="水文院", title="教授", sub_group="", min_students=0, max_students=1, weight=Decimal("1"))
+            db.add_all([m1, m2, m3])
+            st = Student(activity_id=act.id, major_id=majors["HJ"].id, student_no="PT001", name="联调测试生", class_name="环工26_1", access_code_hash=hash_access_code("1234"), access_code_cipher=encrypt_access_code("1234"))
+            db.add(st)
+            db.flush()
+            ensure_student_default_tasks(db, st)
+            act_id = act.id
+            hj_dir_id = dirs["HJ"].id
+            sw_dir_id = dirs["SW"].id
+            m3_id = m3.id
+            db.commit()
+
+        hdr = _login_admin(client)
+        assert client.post(f"/api/v1/admin/activities/{act_id}/pools/generate", headers=hdr, json={}).status_code == 200
+        assert client.post(f"/api/v1/admin/activities/{act_id}/publish", headers=hdr).status_code == 200
+
+        # 学生登录抽签并完成
+        sr = client.post("/api/v1/auth/student/login", json={"student_no": "PT001", "access_code": "1234"})
+        assert sr.status_code == 200
+        s_hdr = {"Authorization": f"Bearer {sr.json()['access_token']}"}
+        assert client.post("/api/v1/student/draw", headers=s_hdr, json={"direction_id": hj_dir_id, "idempotency_key": "pt-d-1"}).status_code == 200
+        assert client.post("/api/v1/student/draw", headers=s_hdr, json={"direction_id": hj_dir_id, "idempotency_key": "pt-d-2"}).status_code == 200
+
+        # 结束 -> 归档（此时学生/导师无法再登录）-> unarchive 退回 ENDED（重新开放只读查询）
+        assert client.post(f"/api/v1/admin/activities/{act_id}/end", headers=hdr).status_code == 200
+        assert client.post(f"/api/v1/admin/activities/{act_id}/archive", headers=hdr).status_code == 200
+        assert client.get("/api/v1/student/me/result", headers=s_hdr).status_code == 401
+        assert client.post(f"/api/v1/admin/activities/{act_id}/unarchive", headers=hdr).status_code == 200
+        assert client.get("/api/v1/student/me/result", headers=s_hdr).status_code == 200
+
+        # 锁定 ENDED 态下导出预填模板 + 导入导师邮箱（跨院同名陈娟按编号/学院精准匹配，绝不串绑）
+        tpl_res = client.get("/api/v1/admin/templates/mentor-contacts", headers=hdr, params={"activity_id": act_id})
+        assert tpl_res.status_code == 200
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["导师编号", "姓名", "学院", "电子邮箱", "联系电话", "办公地点", "自定义查询码"])
+        ws.append(["", "陈娟", "环境院", "chenjuan.env@hhu.edu.cn", "025-83780001", "环境楼201", "ENV123"])
+        ws.append(["", "陈娟", "水文院", "chenjuan.water@hhu.edu.cn", "025-83780002", "严恺馆302", "WAT456"])
+        ws.append(["HJ-002", "张明", "环境院", "zhangming@hhu.edu.cn", "", "", "ZMG789"])
+        buf = io.BytesIO()
+        wb.save(buf)
+        imp = client.post(
+            f"/api/v1/admin/activities/{act_id}/mentors/import-contacts",
+            headers=hdr,
+            files={"file": ("contacts.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+        assert imp.status_code == 200 and imp.json()["updated"] == 3 and not imp.json()["errors"], imp.text
+
+        # 生成/导出查询码分发单
+        gen = client.post(f"/api/v1/admin/activities/{act_id}/mentors/generate-codes", headers=hdr, json={"overwrite": False})
+        assert gen.status_code == 200 and gen.json()["generated_count"] == 0
+        exp = client.get(f"/api/v1/admin/activities/{act_id}/mentors/export-codes", headers=hdr)
+        assert exp.status_code == 200 and len(exp.content) > 2000
+
+        # 学生更新本人联系方式
+        sc = client.put("/api/v1/student/me/contact", headers=s_hdr, json={"phone": "13900001111", "email": "pt001@hhu.edu.cn"})
+        assert sc.status_code == 200
+
+        # 导师（环境院陈娟）通过 姓名 + 查询码 登录，验证精准命中且仅看到本人名下 1 名学生及学生邮箱/电话
+        mr = client.post("/api/v1/auth/mentor/login", json={"identifier": "陈娟", "access_code": "ENV123"})
+        assert mr.status_code == 200 and mr.json()["user"]["mentor_code"] == "HJ-001", mr.text
+        m_hdr = {"Authorization": f"Bearer {mr.json()['access_token']}"}
+        mov = client.get("/api/v1/mentor/me/overview", headers=m_hdr)
+        assert mov.status_code == 200
+        assert len(mov.json()["students"]) == 1
+        assert mov.json()["students"][0]["phone"] == "13900001111"
+        assert mov.json()["students"][0]["email"] == "pt001@hhu.edu.cn"
+
+        # 导师（水文院陈娟）仅看到 0 名学生，严格隔离
+        mr_w = client.post("/api/v1/auth/mentor/login", json={"identifier": "陈娟", "access_code": "WAT456"})
+        assert mr_w.status_code == 200 and mr_w.json()["user"]["mentor_code"] == "SW-001"
+        mw_hdr = {"Authorization": f"Bearer {mr_w.json()['access_token']}"}
+        assert len(client.get("/api/v1/mentor/me/overview", headers=mw_hdr).json()["students"]) == 0
+
+        # 导师自助更新邮箱后，学生确认书即刻同步显示新邮箱
+        up = client.put("/api/v1/mentor/me/contact", headers=m_hdr, json={"email": "cj.updated@hhu.edu.cn", "phone": "025-83789999", "office": "科学馆505"})
+        assert up.status_code == 200
+        s_res = client.get("/api/v1/student/me/result", headers=s_hdr).json()
+        cj_rec = next(r for r in s_res["records"] if r["mentor_code"] == "HJ-001")
+        assert cj_rec["mentor_email"] == "cj.updated@hhu.edu.cn"
+        assert cj_rec["mentor_office"] == "科学馆505"
+    finally:
+        app.dependency_overrides.clear()
+        eng.dispose()
+

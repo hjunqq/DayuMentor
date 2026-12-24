@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { ADMIN_TOKEN_KEY, STUDENT_TOKEN_KEY } from '@/api/http'
+import { ADMIN_TOKEN_KEY, MENTOR_TOKEN_KEY, STUDENT_TOKEN_KEY } from '@/api/http'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -40,6 +40,23 @@ const router = createRouter({
       component: () => import('@/views/student/StudentDrawDemo.vue'),
     },
 
+    // 导师查询端（移动端与桌面端自适应）
+    {
+      path: '/mentor',
+      redirect: () => (localStorage.getItem(MENTOR_TOKEN_KEY) ? '/mentor/home' : '/mentor/login'),
+    },
+    {
+      path: '/mentor/login',
+      name: 'MentorLogin',
+      component: () => import('@/views/mentor/MentorLogin.vue'),
+    },
+    {
+      path: '/mentor/home',
+      name: 'MentorHome',
+      component: () => import('@/views/mentor/MentorHome.vue'),
+      meta: { role: 'mentor' },
+    },
+
     // 管理员桌面端
     {
       path: '/admin/login',
@@ -73,6 +90,9 @@ const router = createRouter({
 router.beforeEach((to) => {
   if (to.meta.role === 'student' && !localStorage.getItem(STUDENT_TOKEN_KEY)) {
     return { path: '/login', query: to.query }
+  }
+  if (to.meta.role === 'mentor' && !localStorage.getItem(MENTOR_TOKEN_KEY)) {
+    return { path: '/mentor/login', query: to.query }
   }
   if (to.meta.role === 'admin' && !localStorage.getItem(ADMIN_TOKEN_KEY)) {
     return { path: '/admin/login' }

@@ -128,6 +128,8 @@
     <footer class="luxury-footer">
       <span>河海大学大禹学院</span>
       <span class="dot">·</span>
+      <router-link to="/mentor/login" class="admin-link">导师查询入口</router-link>
+      <span class="dot">·</span>
       <router-link to="/admin/login" class="admin-link">教务管理入口</router-link>
     </footer>
   </div>

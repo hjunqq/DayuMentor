@@ -156,6 +156,7 @@
                   <span v-if="r.mentor_sub_group" class="grp-tag">第{{ r.mentor_sub_group }}组</span>
                   <span v-if="r.source === 'PRE_ASSIGNED'" class="pre-assign-tag">学院先行备案</span>
                   <span class="drawn-meta">{{ r.mentor_title }} · {{ r.mentor_college }}</span>
+                  <span v-if="r.mentor_email" class="drawn-email">邮箱：{{ r.mentor_email }}</span>
                 </div>
               </div>
               <div v-else class="dir-placeholder">
@@ -886,5 +887,11 @@ onMounted(loadOverview)
   text-align: center;
   color: #cbd5e1;
   font-size: 13.5px;
+}
+.drawn-email {
+  width: 100%;
+  font-size: 11px;
+  color: #7dd3fc;
+  word-break: break-all;
 }
 </style>

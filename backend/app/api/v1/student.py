@@ -17,7 +17,8 @@ from app.models.entities import (
     Student,
     StudentDirectionTask,
 )
-from app.schemas import StudentDrawRequest
+from app.schemas import StudentDrawRequest, StudentSelfContactUpdateRequest
+from app.services.audit_service import log_audit
 from app.services.draw_service import BusinessError, perform_student_draw
 
 router = APIRouter(prefix="/api/v1/student", tags=["student"])
@@ -70,6 +71,9 @@ def _build_student_overview(db: Session, student: Student) -> dict:
             "mentor_college": mt.college if mt else "",
             "mentor_title": mt.title if mt else "",
             "mentor_sub_group": (mt.sub_group or "") if mt else "",
+            "mentor_email": (mt.email or "") if mt else "",
+            "mentor_phone": (mt.phone or "") if mt else "",
+            "mentor_office": (mt.office or "") if mt else "",
             "source": rec.source.value,
             "remark": rec.remark or "",
             "drawn_at": rec.created_at.isoformat(),
@@ -121,6 +125,8 @@ def _build_student_overview(db: Session, student: Student) -> dict:
             "class_name": student.class_name,
             "major_name": major.name,
             "major_full_name": major.full_name or major.name,
+            "phone": student.phone or "",
+            "email": student.email or "",
             "is_simulated": student.is_simulated,
             "completed_all_at": student.completed_all_at.isoformat() if student.completed_all_at else None,
         },
@@ -201,3 +207,33 @@ def student_final_result(student: Student = Depends(get_current_student), db: Se
         "records": all_records,
         "verify_code": verify_code,
     }
+
+
+@router.put("/me/contact")
+def student_update_self_contact(
+    body: StudentSelfContactUpdateRequest,
+    request: Request,
+    student: Student = Depends(get_current_student),
+    db: Session = Depends(get_db),
+):
+    email = (body.email or "").strip()
+    if email and "@" not in email:
+        raise HTTPException(status_code=400, detail="电子邮箱格式不正确")
+    phone = (body.phone or "").strip()
+    student.phone = phone
+    student.email = email
+    log_audit(
+        db,
+        activity_id=student.activity_id,
+        actor_type="STUDENT",
+        actor_id=student.id,
+        actor_name=f"{student.name}({student.student_no})",
+        action="STUDENT_SELF_CONTACT_UPDATE",
+        target_type="STUDENT",
+        target_id=student.id,
+        request_id=get_request_id(request),
+        ip_address=get_client_ip(request),
+        detail={"phone_set": bool(phone), "email": email},
+    )
+    db.commit()
+    return {"message": "联系方式已保存，指导教师可同步查看", "phone": student.phone, "email": student.email}

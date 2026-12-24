@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import admin_activities, admin_resources, auth, public, student
+from app.api.v1 import admin_activities, admin_resources, auth, mentor, public, student
 from app.core.config import settings
 
 app = FastAPI(
@@ -47,5 +47,6 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 app.include_router(public.router)
 app.include_router(auth.router)
 app.include_router(student.router)
+app.include_router(mentor.router)
 app.include_router(admin_activities.router)
 app.include_router(admin_resources.router)

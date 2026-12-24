@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { ADMIN_TOKEN_KEY, STUDENT_TOKEN_KEY, adminApi, bindCurrentStudentToken } from '@/api/http'
+import { ADMIN_TOKEN_KEY, MENTOR_TOKEN_KEY, STUDENT_TOKEN_KEY, adminApi, bindCurrentStudentToken } from '@/api/http'
 
 export const useAuthStore = defineStore('auth', () => {
   const studentToken = ref<string>(localStorage.getItem(STUDENT_TOKEN_KEY) || '')
+  const mentorToken = ref<string>(localStorage.getItem(MENTOR_TOKEN_KEY) || '')
   const adminToken = ref<string>(localStorage.getItem(ADMIN_TOKEN_KEY) || '')
   const adminUser = ref<any>(JSON.parse(localStorage.getItem('dayumentor_admin_user') || 'null'))
   const currentActivityId = ref<number | null>(
@@ -19,6 +20,15 @@ export const useAuthStore = defineStore('auth', () => {
       localStorage.removeItem(STUDENT_TOKEN_KEY)
     }
     bindCurrentStudentToken(token || null)
+  }
+
+  function setMentorToken(token: string) {
+    mentorToken.value = token
+    if (token) {
+      localStorage.setItem(MENTOR_TOKEN_KEY, token)
+    } else {
+      localStorage.removeItem(MENTOR_TOKEN_KEY)
+    }
   }
 
   function setAdminSession(token: string, user: any) {
@@ -54,11 +64,13 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     studentToken,
+    mentorToken,
     adminToken,
     adminUser,
     currentActivityId,
     activities,
     setStudentToken,
+    setMentorToken,
     setAdminSession,
     setCurrentActivityId,
     fetchActivities,

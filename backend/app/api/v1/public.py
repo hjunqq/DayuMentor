@@ -142,13 +142,9 @@ def _resolve_public_activity(db: Session, slug: str | None) -> Activity:
         if act.status == ActivityStatus.DRAFT:
             raise HTTPException(status_code=404, detail="未找到对应的抽签活动")
         if act.status == ActivityStatus.ARCHIVED or (act.is_demo and act.status != ActivityStatus.ACTIVE):
-            current_active = db.scalar(
-                select(Activity)
-                .where(Activity.status == ActivityStatus.ACTIVE, Activity.id != act.id)
-                .order_by(Activity.is_demo.asc(), Activity.id.desc())
-            )
-            if current_active:
-                return current_active
+            current_open = _find_default_open()
+            if current_open and current_open.id != act.id:
+                return current_open
             if act.status == ActivityStatus.ARCHIVED:
                 raise HTTPException(status_code=404, detail="该抽签活动已归档")
         return act

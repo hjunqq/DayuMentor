@@ -23,8 +23,9 @@
         </router-link>
       </nav>
 
-      <div class="sidebar-footer">
+      <div class="sidebar-footer" style="display:flex; flex-direction:column; gap:6px;">
         <a href="/login" target="_blank" class="student-preview-link">打开学生端页面</a>
+        <a href="/mentor/login" target="_blank" class="student-preview-link">打开导师端页面</a>
       </div>
     </aside>
 

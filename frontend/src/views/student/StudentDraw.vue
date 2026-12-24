@@ -336,7 +336,7 @@
         <div v-for="r in detail.direction.records" :key="r.record_id" class="history-item">
           <div>
             <span class="hi-name">{{ r.mentor_name }}</span>
-            <span class="hi-meta">{{ r.mentor_title }} · {{ r.mentor_college }}<template v-if="r.mentor_sub_group"> · 第{{ r.mentor_sub_group }}组</template></span>
+            <span class="hi-meta">{{ r.mentor_title }} · {{ r.mentor_college }}<template v-if="r.mentor_sub_group"> · 第{{ r.mentor_sub_group }}组</template><template v-if="r.mentor_email"> · 邮箱：{{ r.mentor_email }}</template></span>
             <div v-if="r.ticket_code" class="hi-ticket mono">签号：{{ r.ticket_code }}</div>
           </div>
           <span class="hi-time tabular-nums">

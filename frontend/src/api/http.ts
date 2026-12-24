@@ -1,6 +1,7 @@
 import axios from 'axios'
 
 export const STUDENT_TOKEN_KEY = 'dayumentor_student_token'
+export const MENTOR_TOKEN_KEY = 'dayumentor_mentor_token'
 export const ADMIN_TOKEN_KEY = 'dayumentor_admin_token'
 
 function parseJwtSub(token: string | null): string {
@@ -72,6 +73,32 @@ studentApi.interceptors.response.use(
       bindCurrentStudentToken(null)
       if (!window.location.pathname.startsWith('/login')) {
         window.location.href = '/login'
+      }
+    }
+    return Promise.reject(err)
+  }
+)
+
+export const mentorApi = axios.create({
+  baseURL: '/api/v1',
+  timeout: 20000,
+})
+
+mentorApi.interceptors.request.use((config) => {
+  const token = localStorage.getItem(MENTOR_TOKEN_KEY)
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+mentorApi.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    if (err?.response?.status === 401 && !err?.config?.url?.includes('/auth/mentor/login')) {
+      localStorage.removeItem(MENTOR_TOKEN_KEY)
+      if (!window.location.pathname.startsWith('/mentor/login')) {
+        window.location.href = '/mentor/login'
       }
     }
     return Promise.reject(err)
