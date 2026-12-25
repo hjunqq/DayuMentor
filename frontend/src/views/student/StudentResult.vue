@@ -2,7 +2,7 @@
   <StarlightWaterBg />
   <div class="luxury-mobile-shell">
     <header class="luxury-topbar">
-      <button class="glass-pill-btn" @click="router.push('/home')">返回首页</button>
+      <button class="glass-pill-btn" @click="props.demoResult ? emit('back-home') : router.push('/home')">返回首页</button>
       <span class="nav-title">典藏分配确认书</span>
       <button class="glass-pill-btn" @click="onLogout">退出</button>
     </header>
@@ -168,12 +168,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import StarlightWaterBg from '@/components/StarlightWaterBg.vue'
 import FairnessPublicDrawer from '@/components/FairnessPublicDrawer.vue'
 import { extractErrorMessage, studentApi } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+
+const props = defineProps<{
+  demoResult?: any
+}>()
+
+const emit = defineEmits<{
+  (e: 'back-home'): void
+  (e: 'exit-demo'): void
+}>()
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -227,6 +236,11 @@ function copyAllMentorContacts() {
 }
 
 async function saveMyContact() {
+  if (props.demoResult) {
+    contactSaved.value = true
+    showToast('（预览模式）联系方式已保存，指导教师可同步查看')
+    return
+  }
   savingContact.value = true
   contactSaved.value = false
   try {
@@ -492,12 +506,30 @@ async function generateImage() {
   }
 }
 
+function applyDemoResult(data: any) {
+  result.value = data
+  contactForm.phone = data.student?.phone || ''
+  contactForm.email = data.student?.email || ''
+}
+
+watch(() => props.demoResult, (v) => {
+  if (v) applyDemoResult(v)
+})
+
 function onLogout() {
+  if (props.demoResult) {
+    emit('exit-demo')
+    return
+  }
   auth.setStudentToken('')
   router.replace('/login')
 }
 
 onMounted(async () => {
+  if (props.demoResult) {
+    applyDemoResult(props.demoResult)
+    return
+  }
   try {
     const { data } = await studentApi.get('/student/me/result')
     result.value = data

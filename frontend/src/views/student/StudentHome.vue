@@ -241,7 +241,7 @@
 
       <!-- 查看最终典藏确认书按钮 -->
       <div v-if="overview.summary.all_completed" class="final-cta-wrap">
-        <button class="gold-shimmer-btn final-cta-btn" @click="router.push('/result')">
+        <button class="gold-shimmer-btn final-cta-btn" @click="props.demoOverview ? emit('open-result') : router.push('/result')">
           查看典藏版导师分配荣誉确认书
         </button>
       </div>
@@ -292,12 +292,21 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import StarlightWaterBg from '@/components/StarlightWaterBg.vue'
 import FairnessPublicDrawer from '@/components/FairnessPublicDrawer.vue'
 import { extractErrorMessage, studentApi } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+
+const props = defineProps<{
+  demoOverview?: any
+}>()
+
+const emit = defineEmits<{
+  (e: 'open-result'): void
+  (e: 'exit-demo'): void
+}>()
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -391,7 +400,15 @@ function formatTime(s: string) {
   })
 }
 
+watch(() => props.demoOverview, (v) => {
+  if (v) overview.value = v
+})
+
 async function loadOverview() {
+  if (props.demoOverview) {
+    overview.value = props.demoOverview
+    return
+  }
   try {
     const { data } = await studentApi.get('/student/me/overview')
     overview.value = data
@@ -406,6 +423,10 @@ async function loadOverview() {
 }
 
 function onLogout() {
+  if (props.demoOverview) {
+    emit('exit-demo')
+    return
+  }
   auth.setStudentToken('')
   router.replace('/login')
 }

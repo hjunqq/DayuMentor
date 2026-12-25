@@ -46,6 +46,11 @@ const router = createRouter({
       name: 'MentorDemo',
       component: () => import('@/views/mentor/MentorDemo.vue'),
     },
+    {
+      path: '/demo/student',
+      name: 'StudentPortalDemo',
+      component: () => import('@/views/student/StudentPortalDemo.vue'),
+    },
 
     // 导师查询端（移动端与桌面端自适应）
     {
