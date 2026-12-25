@@ -112,6 +112,12 @@
                   {{ revealedResult?.mentor_title || '指导教师' }} · {{ revealedResult?.mentor_college || '—' }}
                 </div>
 
+                <div v-if="revealedResult?.mentor_email" class="reveal-contact-pill">
+                  <span>联系邮箱：</span>
+                  <a :href="`mailto:${primaryEmail(revealedResult.mentor_email)}`">{{ revealedResult.mentor_email }}</a>
+                  <button type="button" class="rcp-copy" @click="copyEmail(revealedResult.mentor_email)">复制</button>
+                </div>
+
                 <div class="vermilion-seal" :class="{ stamped: sealStamped }">
                   <div class="seal-inner">
                     <span>席位</span>
@@ -336,7 +342,12 @@
         <div v-for="r in detail.direction.records" :key="r.record_id" class="history-item">
           <div>
             <span class="hi-name">{{ r.mentor_name }}</span>
-            <span class="hi-meta">{{ r.mentor_title }} · {{ r.mentor_college }}<template v-if="r.mentor_sub_group"> · 第{{ r.mentor_sub_group }}组</template><template v-if="r.mentor_email"> · 邮箱：{{ r.mentor_email }}</template></span>
+            <span class="hi-meta">{{ r.mentor_title }} · {{ r.mentor_college }}<template v-if="r.mentor_sub_group"> · 第{{ r.mentor_sub_group }}组</template></span>
+            <div v-if="r.mentor_email" class="hi-contact">
+              <span>联系邮箱：</span>
+              <a :href="`mailto:${primaryEmail(r.mentor_email)}`" class="hi-mail-link">{{ r.mentor_email }}</a>
+              <button type="button" class="hi-copy-btn" @click="copyEmail(r.mentor_email)">复制</button>
+            </div>
             <div v-if="r.ticket_code" class="hi-ticket mono">签号：{{ r.ticket_code }}</div>
           </div>
           <span class="hi-time tabular-nums">
@@ -754,6 +765,19 @@ function resetForNextDraw() {
   sealStamped.value = false
   stage.value = 'idle'
   errorMsg.value = ''
+}
+
+function primaryEmail(raw?: string): string {
+  return (raw || '').split(/[;；,，\s]+/).map((s) => s.trim()).filter(Boolean)[0] || ''
+}
+
+async function copyEmail(raw: string) {
+  try {
+    await navigator.clipboard.writeText(raw)
+    errorMsg.value = ''
+  } catch {
+    // ignore clipboard fallback
+  }
 }
 
 function goNextDirection() {
@@ -1776,6 +1800,43 @@ onBeforeUnmount(() => {
 }
 .hi-name { font-weight: 700; color: #ffffff; margin-right: 8px; }
 .hi-meta { font-size: 12px; color: rgba(203, 213, 225, 0.75); }
+.hi-contact {
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 11px;
+  color: rgba(186, 210, 238, 0.8);
+}
+.hi-mail-link { color: #7dd3fc; text-decoration: none; word-break: break-all; }
+.hi-copy-btn, .rcp-copy {
+  border: 1px solid rgba(201, 166, 97, 0.45);
+  background: rgba(201, 166, 97, 0.14);
+  color: #f5df9e;
+  border-radius: 4px;
+  font-size: 10px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.reveal-contact-pill {
+  margin-top: 8px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(11, 46, 89, 0.08);
+  border: 1px solid rgba(14, 107, 168, 0.25);
+  color: #0b4c7a;
+  font-size: 11px;
+  max-width: 100%;
+  word-break: break-all;
+}
+.reveal-contact-pill a { color: #0e6ba8; text-decoration: none; font-weight: 600; }
+.reveal-contact-pill .rcp-copy { color: #0b2e59; background: rgba(201, 166, 97, 0.24); border-color: rgba(156, 121, 56, 0.4); }
 .hi-time { font-size: 11.5px; color: #7dd3fc; white-space: nowrap; }
 .loading-wrap { padding: 64px 16px; text-align: center; color: #cbd5e1; }
 </style>

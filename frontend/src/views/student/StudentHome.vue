@@ -156,7 +156,28 @@
                   <span v-if="r.mentor_sub_group" class="grp-tag">第{{ r.mentor_sub_group }}组</span>
                   <span v-if="r.source === 'PRE_ASSIGNED'" class="pre-assign-tag">学院先行备案</span>
                   <span class="drawn-meta">{{ r.mentor_title }} · {{ r.mentor_college }}</span>
-                  <span v-if="r.mentor_email" class="drawn-email">邮箱：{{ r.mentor_email }}</span>
+                  <div v-if="r.mentor_email || r.mentor_phone || r.mentor_office" class="drawn-contact-bar">
+                    <div v-if="r.mentor_email" class="dcb-row">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="dcb-ico">
+                        <rect x="3" y="5" width="18" height="14" rx="2" />
+                        <path d="M3 7l9 6 9-6" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                      <span class="dcb-lbl">联系邮箱：</span>
+                      <a :href="`mailto:${primaryEmail(r.mentor_email)}`" class="drawn-mail-link">{{ r.mentor_email }}</a>
+                      <button type="button" class="dcb-copy-btn" @click="copyText(r.mentor_email, `${r.mentor_name}老师邮箱`)">复制</button>
+                    </div>
+                    <div v-if="r.mentor_phone" class="dcb-row">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="dcb-ico">
+                        <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" stroke-linejoin="round" />
+                      </svg>
+                      <span class="dcb-lbl">联系电话：</span>
+                      <a :href="`tel:${r.mentor_phone}`" class="drawn-mail-link tabular-nums">{{ r.mentor_phone }}</a>
+                    </div>
+                    <div v-if="r.mentor_office" class="dcb-row">
+                      <span class="dcb-lbl">办公地点：</span>
+                      <span class="dcb-text">{{ r.mentor_office }}</span>
+                    </div>
+                  </div>
                 </div>
               </div>
               <div v-else class="dir-placeholder">
@@ -182,12 +203,50 @@
         </div>
       </section>
 
+      <!-- 指导教师联系方式汇总卡片 -->
+      <section v-if="assignedContacts.length > 0" class="mentor-contacts-card">
+        <div class="mcc-head">
+          <div>
+            <h3>指导教师联系方式</h3>
+            <p>可直接点击发邮件或复制邮箱，主动联系您的指导教师</p>
+          </div>
+          <span class="mcc-count tabular-nums">{{ assignedContacts.length }} 位</span>
+        </div>
+        <div class="mcc-list">
+          <div v-for="r in assignedContacts" :key="r.record_id" class="mcc-item">
+            <div class="mcc-main">
+              <div class="mcc-top-line">
+                <span class="mcc-dir">{{ r.direction_name }}</span>
+                <strong class="mcc-name">{{ r.mentor_name }}</strong>
+                <span class="mcc-meta">{{ r.mentor_title }} · {{ r.mentor_college }}</span>
+              </div>
+              <div v-if="r.mentor_email" class="mcc-mail-line">
+                <span class="mcc-mail-text">{{ r.mentor_email }}</span>
+              </div>
+              <div v-if="r.mentor_phone || r.mentor_office" class="mcc-extra-line">
+                <span v-if="r.mentor_phone">电话：{{ r.mentor_phone }}</span>
+                <span v-if="r.mentor_office">{{ r.mentor_office }}</span>
+              </div>
+            </div>
+            <div v-if="r.mentor_email" class="mcc-actions">
+              <a :href="`mailto:${primaryEmail(r.mentor_email)}`" class="mcc-btn is-mail">发邮件</a>
+              <button type="button" class="mcc-btn" @click="copyText(r.mentor_email, `${r.mentor_name}老师邮箱`)">复制</button>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="mcc-copy-all-btn" @click="copyAllMentorContacts">
+          一键复制全部指导教师联系方式
+        </button>
+      </section>
+
       <!-- 查看最终典藏确认书按钮 -->
       <div v-if="overview.summary.all_completed" class="final-cta-wrap">
         <button class="gold-shimmer-btn final-cta-btn" @click="router.push('/result')">
           查看典藏版导师分配荣誉确认书
         </button>
       </div>
+
+      <div v-if="toastText" class="home-toast">{{ toastText }}</div>
 
       <!-- 阳光抽签 · 公平公正公开透明存证卡 -->
       <section class="fairness-card">
@@ -246,6 +305,57 @@ const overview = ref<any>(null)
 const errorMsg = ref('')
 const rulesExpanded = ref(false)
 const fairnessOpen = ref(false)
+const toastText = ref('')
+
+const assignedContacts = computed(() => {
+  if (!overview.value?.directions) return []
+  const list: any[] = []
+  for (const d of overview.value.directions) {
+    for (const r of d.records || []) {
+      if (r.mentor_email || r.mentor_phone || r.mentor_office) {
+        list.push(r)
+      }
+    }
+  }
+  return list
+})
+
+function primaryEmail(raw?: string): string {
+  return (raw || '').split(/[;；,，\s]+/).map((s) => s.trim()).filter(Boolean)[0] || ''
+}
+
+function showToast(msg: string) {
+  toastText.value = msg
+  setTimeout(() => {
+    if (toastText.value === msg) toastText.value = ''
+  }, 2200)
+}
+
+async function copyText(val: string, label = '内容') {
+  try {
+    await navigator.clipboard.writeText(val)
+    showToast(`已复制${label}`)
+  } catch {
+    showToast(`请手动复制：${val}`)
+  }
+}
+
+function copyAllMentorContacts() {
+  if (!assignedContacts.value.length) return
+  const lines = [
+    `【${overview.value?.activity?.name || '大禹学院导师分配'} — 我的指导教师联系方式】`,
+    ...assignedContacts.value.map((r: any, idx: number) => {
+      const parts = [
+        `${idx + 1}. [${r.direction_name}] ${r.mentor_name}（${r.mentor_title || '指导教师'} · ${r.mentor_college || ''}）`,
+        r.mentor_email ? `邮箱：${r.mentor_email}` : '',
+        r.mentor_phone ? `电话：${r.mentor_phone}` : '',
+        r.mentor_office ? `地点：${r.mentor_office}` : '',
+      ].filter(Boolean)
+      return parts.join(' | ')
+    }),
+  ]
+  copyText(lines.join('\n'), '全部指导教师联系方式')
+}
 
 const CIRCUMFERENCE = 2 * Math.PI * 41
 
@@ -888,10 +998,219 @@ onMounted(loadOverview)
   color: #cbd5e1;
   font-size: 13.5px;
 }
-.drawn-email {
+.drawn-contact-bar {
   width: 100%;
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(6, 22, 46, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dcb-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 5px;
   font-size: 11px;
+  line-height: 1.4;
+}
+
+.dcb-ico {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: #7dd3fc;
+}
+
+.dcb-lbl {
+  color: rgba(186, 210, 238, 0.8);
+  flex-shrink: 0;
+}
+
+.drawn-mail-link {
+  color: #7dd3fc;
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.dcb-text {
+  color: #cbd5e1;
+}
+
+.dcb-copy-btn {
+  margin-left: auto;
+  border: 1px solid rgba(229, 199, 130, 0.42);
+  background: rgba(201, 166, 97, 0.14);
+  color: #f5df9e;
+  border-radius: 4px;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mentor-contacts-card {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(10, 32, 64, 0.9), rgba(5, 17, 36, 0.94));
+  border: 1px solid rgba(229, 199, 130, 0.34);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+}
+
+.mcc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.mcc-head h3 {
+  margin: 0 0 2px;
+  font-size: 14.5px;
+  color: #f5df9e;
+  letter-spacing: 0.04em;
+}
+
+.mcc-head p {
+  margin: 0;
+  font-size: 11.5px;
+  color: rgba(186, 210, 238, 0.78);
+}
+
+.mcc-count {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #061529;
+  font-weight: 700;
+  background: linear-gradient(90deg, #f5df9e, #38bdf8);
+  flex-shrink: 0;
+}
+
+.mcc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mcc-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: rgba(3, 14, 30, 0.72);
+  border: 1px solid rgba(148, 197, 255, 0.18);
+}
+
+.mcc-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.mcc-top-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mcc-dir {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #f5df9e;
+  background: rgba(201, 166, 97, 0.16);
+  border: 1px solid rgba(229, 199, 130, 0.3);
+}
+
+.mcc-name {
+  font-size: 13.5px;
+  color: #f8fbff;
+}
+
+.mcc-meta {
+  font-size: 11px;
+  color: rgba(186, 210, 238, 0.76);
+}
+
+.mcc-mail-line {
+  margin-top: 3px;
+}
+
+.mcc-mail-text {
+  font-size: 11.5px;
   color: #7dd3fc;
   word-break: break-all;
+}
+
+.mcc-extra-line {
+  margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: rgba(203, 213, 225, 0.8);
+}
+
+.mcc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mcc-btn {
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 197, 255, 0.32);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  font-size: 11px;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mcc-btn.is-mail {
+  border-color: rgba(229, 199, 130, 0.5);
+  background: rgba(201, 166, 97, 0.18);
+  color: #f5df9e;
+}
+
+.mcc-copy-all-btn {
+  width: 100%;
+  margin-top: 10px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(14, 107, 168, 0.22);
+  color: #bae6fd;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.home-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(7, 25, 52, 0.96);
+  border: 1px solid rgba(245, 223, 158, 0.62);
+  color: #f8fbff;
+  font-size: 12.5px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  z-index: 999;
 }
 </style>

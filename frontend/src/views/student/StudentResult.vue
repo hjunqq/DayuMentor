@@ -56,14 +56,31 @@
                   </span>
                 </div>
                 <div class="seat-meta">{{ r.mentor_title }} · {{ r.mentor_college }}<template v-if="r.mentor_sub_group"> · 第{{ r.mentor_sub_group }}组</template></div>
-                <div class="seat-contact">
-                  <template v-if="r.mentor_email">
-                    <a :href="`mailto:${r.mentor_email}`" class="seat-mail">{{ r.mentor_email }}</a>
-                    <button type="button" class="seat-copy-btn" @click="copyText(r.mentor_email)">复制邮箱</button>
-                  </template>
-                  <span v-else class="seat-mail-pending">导师邮箱：待学院公布</span>
-                  <span v-if="r.mentor_phone" class="seat-extra">电话：{{ r.mentor_phone }}</span>
-                  <span v-if="r.mentor_office" class="seat-extra">{{ r.mentor_office }}</span>
+                <div class="seat-contact-box">
+                  <div v-if="r.mentor_email" class="scb-row">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="scb-ico">
+                      <rect x="3" y="5" width="18" height="14" rx="2" />
+                      <path d="M3 7l9 6 9-6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                    <span class="scb-lbl">联系邮箱：</span>
+                    <span class="scb-val">{{ r.mentor_email }}</span>
+                    <div class="scb-btns">
+                      <a :href="`mailto:${primaryEmail(r.mentor_email)}`" class="seat-copy-btn is-mail">发邮件</a>
+                      <button type="button" class="seat-copy-btn" @click="copyText(r.mentor_email, `${r.mentor_name}老师邮箱`)">复制邮箱</button>
+                    </div>
+                  </div>
+                  <div v-else class="scb-row">
+                    <span class="seat-mail-pending">联系邮箱：待学院公布</span>
+                  </div>
+                  <div v-if="r.mentor_phone" class="scb-row">
+                    <span class="scb-lbl">联系电话：</span>
+                    <span class="scb-val tabular-nums">{{ r.mentor_phone }}</span>
+                    <a :href="`tel:${r.mentor_phone}`" class="seat-copy-btn is-mail">拨打</a>
+                  </div>
+                  <div v-if="r.mentor_office" class="scb-row">
+                    <span class="scb-lbl">办公地点：</span>
+                    <span class="scb-val">{{ r.mentor_office }}</span>
+                  </div>
                 </div>
                 <div v-if="r.ticket_code" class="seat-ticket mono">签号：{{ r.ticket_code }}</div>
               </div>
@@ -90,6 +107,14 @@
       <div class="btn-group">
         <button class="gold-shimmer-btn primary-save-btn" :disabled="saving" @click="generateImage">
           {{ saving ? '正在渲染高清海报...' : '保存典藏版结果海报图片' }}
+        </button>
+        <button
+          v-if="hasAnyMentorContact"
+          type="button"
+          class="copy-contacts-btn"
+          @click="copyAllMentorContacts"
+        >
+          一键复制全部指导教师邮箱与联系方式
         </button>
         <button class="verify-pool-btn" @click="fairnessOpen = true">
           核验本次活动阳光签池公示与封存指纹
@@ -162,6 +187,14 @@ const savingContact = ref(false)
 const contactSaved = ref(false)
 const toastText = ref('')
 
+const hasAnyMentorContact = computed(() =>
+  (result.value?.records || []).some((r: any) => r.mentor_email || r.mentor_phone || r.mentor_office)
+)
+
+function primaryEmail(raw?: string): string {
+  return (raw || '').split(/[;；,，\s]+/).map((s) => s.trim()).filter(Boolean)[0] || ''
+}
+
 function showToast(msg: string) {
   toastText.value = msg
   setTimeout(() => {
@@ -169,13 +202,28 @@ function showToast(msg: string) {
   }, 2200)
 }
 
-async function copyText(val: string) {
+async function copyText(val: string, label = '邮箱') {
   try {
     await navigator.clipboard.writeText(val)
-    showToast(`已复制邮箱：${val}`)
+    showToast(`已复制${label}：${val}`)
   } catch {
     showToast(`请手动复制：${val}`)
   }
+}
+
+function copyAllMentorContacts() {
+  const recs = result.value?.records || []
+  if (!recs.length) return
+  const lines = [
+    `【${result.value?.activity?.name || '大禹学院导师分配'} — 我的指导教师联系方式】`,
+    ...recs.map((r: any, idx: number) => [
+      `${idx + 1}. [${r.direction_name}] ${r.mentor_name}（${r.mentor_title || ''} · ${r.mentor_college || ''}）`,
+      r.mentor_email ? `邮箱：${r.mentor_email}` : '',
+      r.mentor_phone ? `电话：${r.mentor_phone}` : '',
+      r.mentor_office ? `地点：${r.mentor_office}` : '',
+    ].filter(Boolean).join(' | ')),
+  ]
+  copyText(lines.join('\n'), '全部导师联系方式')
 }
 
 async function saveMyContact() {
@@ -392,8 +440,13 @@ async function generateImage() {
       let nextLineY = y + 58
       if (rec.mentor_email) {
         ctx.fillStyle = '#0E6BA8'
+        const mailStr = `联系邮箱: ${rec.mentor_email}`
+        const maxMailW = tw - 104
         ctx.font = '10px "Microsoft YaHei", sans-serif'
-        ctx.fillText(`邮箱: ${rec.mentor_email}`, tx + 92, nextLineY)
+        if (ctx.measureText(mailStr).width > maxMailW) {
+          ctx.font = '8.5px "Microsoft YaHei", sans-serif'
+        }
+        ctx.fillText(mailStr, tx + 92, nextLineY, maxMailW)
         nextLineY += 14
       }
 
@@ -656,28 +709,77 @@ onMounted(async () => {
   margin-top: 1px;
 }
 
-.seat-contact {
-  margin-top: 4px;
+.seat-contact-box {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(11, 46, 89, 0.05);
+  border: 1px solid rgba(14, 107, 168, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scb-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 3px 6px;
   font-size: 11px;
+  line-height: 1.4;
 }
 
-.seat-mail {
+.scb-ico {
+  width: 12px;
+  height: 12px;
   color: #0e6ba8;
-  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.scb-lbl {
+  color: #475569;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.scb-val {
+  color: #0b2e59;
   word-break: break-all;
 }
 
+.scb-btns {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
 .seat-copy-btn {
-  border: 1px solid rgba(14, 107, 168, 0.35);
+  border: 1px solid rgba(14, 107, 168, 0.38);
   background: rgba(14, 107, 168, 0.08);
   color: #0b4c7a;
   border-radius: 4px;
   font-size: 10px;
   padding: 1px 6px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.seat-copy-btn.is-mail {
+  border-color: rgba(11, 46, 89, 0.34);
+  background: #0b2e59;
+  color: #fffdf7;
+}
+
+.copy-contacts-btn {
+  width: 100%;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 107, 168, 0.24);
+  color: #bae6fd;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
 }
 

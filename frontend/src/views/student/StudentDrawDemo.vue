@@ -122,6 +122,7 @@
                 </div>
 
                 <div class="mentor-title-badge">{{ currentScene.title }} · {{ currentScene.college }}</div>
+                <div class="reveal-contact-pill">联系邮箱：{{ currentScene.email }}</div>
 
                 <!-- 朱砂鎏金篆刻确认印鉴（1.2s 落印盖章动效） -->
                 <div class="vermilion-seal" :class="{ stamped: sealStamped }">
@@ -234,6 +235,7 @@ interface DemoScene {
   mentorName: string
   title: string
   college: string
+  email: string
   seqText: string
   ticketCode: string
 }
@@ -249,6 +251,7 @@ const scenes: DemoScene[] = [
     mentorName: '林清澜',
     title: '教授 / 博导',
     college: '水文水资源学院',
+    email: 'linqinglan@hhu.edu.cn',
     seqText: '第 1 / 3 次抽取',
     ticketCode: 'DM26-SW-048-A91F3C2B',
   },
@@ -260,6 +263,7 @@ const scenes: DemoScene[] = [
     mentorName: '周泽珩',
     title: '副教授',
     college: '人工智能学院',
+    email: 'zhouzeheng@hhu.edu.cn',
     seqText: '第 1 / 2 次抽取',
     ticketCode: 'DM26-AI-019-7E42B8D1',
   },
@@ -271,6 +275,7 @@ const scenes: DemoScene[] = [
     mentorName: '纪怀澈',
     title: '教授',
     college: '土木与交通学院',
+    email: 'jihuaiche@hhu.edu.cn',
     seqText: '第 2 / 3 次抽取',
     ticketCode: 'DM26-TM-027-C5D80F64',
   },
@@ -282,6 +287,7 @@ const scenes: DemoScene[] = [
     mentorName: '苏慕曜',
     title: '副教授',
     college: '环境学院',
+    email: 'sumuyao@hhu.edu.cn',
     seqText: '第 1 / 2 次抽取',
     ticketCode: 'DM26-HJ-012-4F91E2A7',
   },
@@ -1280,5 +1286,18 @@ onBeforeUnmount(() => {
   0% { transform: rotate(-20deg) scale(2.4); opacity: 0; }
   70% { transform: rotate(-11deg) scale(0.94); opacity: 1; }
   100% { transform: rotate(-12deg) scale(1); opacity: 0.92; }
+}
+.reveal-contact-pill {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(11, 46, 89, 0.08);
+  border: 1px solid rgba(14, 107, 168, 0.25);
+  color: #0b4c7a;
+  font-size: 11px;
+  word-break: break-all;
 }
 </style>

@@ -143,6 +143,19 @@ def _cell_str(val: Any) -> str:
     return str(val).strip()
 
 
+def _normalize_email_str(raw: str) -> str:
+    if not raw:
+        return ""
+    return re.sub(r"\s*[；;,，\r\n]+\s*", "; ", raw.strip()).strip("; ").strip()
+
+
+def _is_valid_email_list(normalized: str) -> bool:
+    if not normalized:
+        return True
+    parts = [p.strip() for p in normalized.split(";") if p.strip()]
+    return bool(parts) and all("@" in p and not p.startswith("@") and not p.endswith("@") for p in parts)
+
+
 def _cell_int(val: Any, default: int = 0) -> int:
     if val is None or str(val).strip() == "":
         return default
@@ -322,6 +335,8 @@ def import_raw_mentors_excel(
         col_group = find_col("专业分组", "分组", "组别")
         col_min = find_col("最少", "最低", "min")
         col_max = find_col("最多", "最高", "max")
+        col_email = find_col("邮箱", "邮件", "email", "e-mail")
+        col_phone = find_col("手机", "电话", "联系方式")
 
         if col_name is None or col_min is None or col_max is None:
             summary["errors"].append(f"工作表「{sheet_name}」缺少必要列（姓名/最少分配数量/最多分配数量）")
@@ -341,6 +356,8 @@ def import_raw_mentors_excel(
             college = _cell_str(r[col_college]) if col_college is not None and col_college < len(r) else ""
             title = _cell_str(r[col_title]) if col_title is not None and col_title < len(r) else ""
             sub_group = _cell_str(r[col_group]) if col_group is not None and col_group < len(r) else ""
+            raw_email = _normalize_email_str(_cell_str(r[col_email])) if col_email is not None and col_email < len(r) else ""
+            raw_phone = _cell_str(r[col_phone]) if col_phone is not None and col_phone < len(r) else ""
             if sub_group:
                 has_sub_group = True
             try:
@@ -390,6 +407,10 @@ def import_raw_mentors_excel(
                 existing.sub_group = sub_group
                 existing.min_students = mn
                 existing.max_students = mx
+                if raw_email:
+                    existing.email = raw_email
+                if raw_phone:
+                    existing.phone = raw_phone
                 existing.is_participating = True
                 existing.is_simulated = save_sim
                 existing_by_dir_name_college[(direction.id, save_name.strip(), save_college.strip())] = existing
@@ -415,6 +436,8 @@ def import_raw_mentors_excel(
                     sub_group=sub_group,
                     min_students=mn,
                     max_students=mx,
+                    email=raw_email,
+                    phone=raw_phone,
                     weight=Decimal("1.0000"),
                     is_participating=True,
                     is_simulated=save_sim,
@@ -963,7 +986,13 @@ def export_report_excel(db: Session, activity: Activity, report_type: str) -> tu
                 row = [i, s.student_no, s.name, s.class_name, status]
                 for d in used_dirs:
                     ds_recs = [r for r in recs_by_student.get(s.id, []) if r.direction_id == d.id]
-                    names = [f"{mentor_map[r.mentor_id].name}({mentor_map[r.mentor_id].title})" for r in ds_recs if r.mentor_id in mentor_map]
+                    names = []
+                    for r in ds_recs:
+                        mt = mentor_map.get(r.mentor_id)
+                        if not mt:
+                            continue
+                        extra = f"{mt.title}/{mt.email}" if mt.email else mt.title
+                        names.append(f"{mt.name}({extra})")
                     row.append("、".join(names))
                 rows.append(row)
             _style_sheet(ws, f"{activity.name} — {maj.full_name or maj.name}导师分配表", f"导出时间：{now_str}  |  本专业人数：{len(maj_students)}", headers, rows, center_cols={1, 2, 4, 5})
@@ -1122,138 +1151,176 @@ def import_mentor_contacts_excel(
     file_bytes: bytes,
     use_phone_last4: bool = False,
 ) -> dict[str, Any]:
-    """安全导入导师邮箱、电话、办公地点及可选查询码（绝不修改名额、分组或抽签结果）。"""
-    rows = _read_tabular_rows(file_bytes)
-    if not rows:
-        raise ValueError("表格为空")
-
-    header_idx = 0
-    headers: dict[str, int] = {}
-    for i, r in enumerate(rows[:6]):
-        vals = [_cell_str(x) for x in r]
-        if any("姓名" in v or "编号" in v for v in vals) and any("邮箱" in v or "邮件" in v or "mail" in v.lower() or "电话" in v or "手机" in v or "查询码" in v for v in vals):
-            header_idx = i
-            headers = {h: idx for idx, h in enumerate(vals)}
-            break
-    if not headers:
-        for i, r in enumerate(rows[:6]):
-            vals = [_cell_str(x) for x in r]
-            if any("姓名" in v for v in vals):
-                header_idx = i
-                headers = {h: idx for idx, h in enumerate(vals)}
-                break
-
-    def col(*keys: str) -> int | None:
-        for h, idx in headers.items():
-            hl = h.lower()
-            if any(k.lower() in hl for k in keys):
-                return idx
-        return None
-
-    c_code = col("唯一编号", "导师编号", "编号")
-    c_name = col("姓名")
-    c_college = col("学院")
-    c_dir = col("方向")
-    c_email = col("邮箱", "邮件", "email", "e-mail")
-    c_phone = col("手机", "电话", "联系方式")
-    c_office = col("办公", "备注", "地点", "微信")
-    c_access = col("查询码", "登录码", "验证码", "工号")
-
-    if c_code is None and c_name is None:
-        raise ValueError("未识别到「导师编号」或「姓名」列")
-
-    dirs = {d.id: d for d in db.scalars(select(Direction).where(Direction.activity_id == activity_id)).all()}
+    """安全导入导师邮箱、电话、办公地点及可选查询码（支持多工作表原始 Excel 与标准模板，绝不修改名额、分组或抽签结果）。"""
+    dir_list = list(db.scalars(select(Direction).where(Direction.activity_id == activity_id).order_by(Direction.sort_order, Direction.id)).all())
+    dirs = {d.id: d for d in dir_list}
     mentors = db.scalars(select(Mentor).where(Mentor.activity_id == activity_id)).all()
     by_code = {m.mentor_code.strip().lower(): m for m in mentors}
     by_name: dict[str, list[Mentor]] = {}
     for m in mentors:
         by_name.setdefault(m.name.strip(), []).append(m)
 
+    # 读取所有候选工作表（同时兼容标准多工作表 .xlsx 与 HTML .xls）
+    sheets_data: list[tuple[str, list[tuple[Any, ...]]]] = []
+    if file_bytes.lstrip().startswith(b"<"):
+        sheets_data.append(("", _read_tabular_rows(file_bytes)))
+    else:
+        wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=True)
+        for sname in wb.sheetnames:
+            ws = wb[sname]
+            srows = list(ws.iter_rows(values_only=True))
+            if srows:
+                sheets_data.append((sname, srows))
+        wb.close()
+
+    if not sheets_data:
+        raise ValueError("表格为空")
+
     updated = 0
     skipped = 0
+    skipped_sheets: list[str] = []
     errors: list[str] = []
     preview_rows: list[dict[str, Any]] = []
+    matched_any_header = False
 
-    for row_num, r in enumerate(rows[header_idx + 1 :], start=header_idx + 2):
-        code = _cell_str(r[c_code]) if c_code is not None and c_code < len(r) else ""
-        name = _cell_str(r[c_name]) if c_name is not None and c_name < len(r) else ""
-        college = _cell_str(r[c_college]) if c_college is not None and c_college < len(r) else ""
-        dir_txt = _cell_str(r[c_dir]) if c_dir is not None and c_dir < len(r) else ""
-        email = _cell_str(r[c_email]) if c_email is not None and c_email < len(r) else ""
-        phone = _cell_str(r[c_phone]) if c_phone is not None and c_phone < len(r) else ""
-        office = _cell_str(r[c_office]) if c_office is not None and c_office < len(r) else ""
-        access = _cell_str(r[c_access]).upper() if c_access is not None and c_access < len(r) else ""
+    def _find_contact_header(rows: list[tuple[Any, ...]], allow_name_only: bool) -> tuple[int, dict[str, int]]:
+        for i, r in enumerate(rows[:6]):
+            vals = [_cell_str(x) for x in r]
+            if any("姓名" in v or "编号" in v for v in vals) and any(
+                k in v.lower() for v in vals for k in ("邮箱", "邮件", "mail", "电话", "手机", "联系方式", "办公", "查询码", "工号")
+            ):
+                return i, {h: idx for idx, h in enumerate(vals)}
+        if allow_name_only:
+            for i, r in enumerate(rows[:6]):
+                vals = [_cell_str(x) for x in r]
+                if any("姓名" in v for v in vals):
+                    return i, {h: idx for idx, h in enumerate(vals)}
+        return -1, {}
 
-        if not code and not name:
-            continue
-        if not email and not phone and not office and not access:
-            skipped += 1
-            continue
-        if email and "@" not in email:
-            errors.append(f"第{row_num}行邮箱格式不正确：{email}")
+    is_single_sheet = len(sheets_data) == 1
+    for sheet_name, rows in sheets_data:
+        header_idx, headers = _find_contact_header(rows, allow_name_only=is_single_sheet)
+        if not headers:
+            if sheet_name:
+                skipped_sheets.append(sheet_name)
             continue
 
-        target: Mentor | None = None
-        if code and code.lower() in by_code:
-            target = by_code[code.lower()]
-        elif name:
-            cands = by_name.get(name, [])
-            if len(cands) == 1:
-                target = cands[0]
-            elif len(cands) > 1:
-                if college:
-                    cands = [m for m in cands if _college_matches(m.college, college)]
+        def col(*keys: str) -> int | None:
+            for h, idx in headers.items():
+                hl = h.lower()
+                if any(k.lower() in hl for k in keys):
+                    return idx
+            return None
+
+        c_code = col("唯一编号", "导师编号", "编号")
+        c_name = col("姓名")
+        c_college = col("学院")
+        c_dir = col("方向")
+        c_email = col("邮箱", "邮件", "email", "e-mail")
+        c_phone = col("手机", "电话", "联系方式")
+        c_office = col("办公", "备注", "地点", "微信")
+        c_access = col("查询码", "登录码", "验证码", "工号")
+
+        if c_code is None and c_name is None:
+            if is_single_sheet:
+                raise ValueError("未识别到「导师编号」或「姓名」列")
+            if sheet_name:
+                skipped_sheets.append(sheet_name)
+            continue
+
+        matched_any_header = True
+        sheet_dir = _match_direction_by_sheet(sheet_name, dir_list) if sheet_name else None
+        sheet_tag = f"「{sheet_name}」" if sheet_name and not is_single_sheet else ""
+
+        for row_num, r in enumerate(rows[header_idx + 1 :], start=header_idx + 2):
+            code = _cell_str(r[c_code]) if c_code is not None and c_code < len(r) else ""
+            name = _cell_str(r[c_name]) if c_name is not None and c_name < len(r) else ""
+            college = _cell_str(r[c_college]) if c_college is not None and c_college < len(r) else ""
+            dir_txt = _cell_str(r[c_dir]) if c_dir is not None and c_dir < len(r) else ""
+            email = _normalize_email_str(_cell_str(r[c_email])) if c_email is not None and c_email < len(r) else ""
+            phone = _cell_str(r[c_phone]) if c_phone is not None and c_phone < len(r) else ""
+            office = _cell_str(r[c_office]) if c_office is not None and c_office < len(r) else ""
+            access = _cell_str(r[c_access]).upper() if c_access is not None and c_access < len(r) else ""
+
+            if not code and not name:
+                continue
+            if not email and not phone and not office and not access:
+                skipped += 1
+                continue
+            if email and not _is_valid_email_list(email):
+                errors.append(f"{sheet_tag}第{row_num}行邮箱格式不正确：{email}")
+                continue
+
+            target: Mentor | None = None
+            if code and code.lower() in by_code:
+                target = by_code[code.lower()]
+            elif name:
+                cands = by_name.get(name, [])
+                if len(cands) > 1 and sheet_dir is not None:
+                    dir_cands = [m for m in cands if m.direction_id == sheet_dir.id]
+                    if dir_cands:
+                        cands = dir_cands
+                if len(cands) > 1 and college:
+                    col_cands = [m for m in cands if _college_matches(m.college, college)]
+                    if col_cands:
+                        cands = col_cands
                 if len(cands) > 1 and dir_txt:
-                    cands = [
+                    dt_cands = [
                         m for m in cands
                         if m.direction_id in dirs and (dir_txt in dirs[m.direction_id].name or dirs[m.direction_id].name in dir_txt)
                     ]
+                    if dt_cands:
+                        cands = dt_cands
                 if len(cands) == 1:
                     target = cands[0]
                 elif len(cands) > 1:
-                    errors.append(f"第{row_num}行存在同名导师「{name}」，请补充导师编号或所属学院后重试")
+                    errors.append(f"{sheet_tag}第{row_num}行存在同名导师「{name}」，请补充导师编号或所属学院后重试")
                     continue
 
-        if not target:
-            errors.append(f"第{row_num}行未匹配到导师：{code or name}")
-            continue
-
-        if email:
-            target.email = email
-        if phone:
-            target.phone = phone
-        if office:
-            target.office = office
-
-        new_code = access
-        if not new_code and use_phone_last4 and phone:
-            digits = re.sub(r"\D+", "", phone)
-            if len(digits) >= 4:
-                new_code = digits[-4:]
-        if new_code:
-            if len(new_code) < 4 or len(new_code) > 32:
-                errors.append(f"第{row_num}行查询码长度需为 4～32 位：{new_code}")
+            if not target:
+                errors.append(f"{sheet_tag}第{row_num}行未匹配到导师：{code or name}")
                 continue
-            target.access_code_hash = hash_access_code(new_code)
-            target.access_code_cipher = encrypt_access_code(new_code)
 
-        updated += 1
-        if len(preview_rows) < 20:
-            preview_rows.append({
-                "mentor_code": target.mentor_code,
-                "name": target.name,
-                "college": target.college,
-                "direction_name": dirs[target.direction_id].name if target.direction_id in dirs else "",
-                "email": target.email,
-                "phone": target.phone,
-                "office": target.office,
-                "code_updated": bool(new_code),
-            })
+            if email:
+                target.email = email
+            if phone:
+                target.phone = phone
+            if office:
+                target.office = office
+
+            new_code = access
+            if not new_code and use_phone_last4 and phone:
+                digits = re.sub(r"\D+", "", phone)
+                if len(digits) >= 4:
+                    new_code = digits[-4:]
+            if new_code:
+                if len(new_code) < 4 or len(new_code) > 32:
+                    errors.append(f"{sheet_tag}第{row_num}行查询码长度需为 4～32 位：{new_code}")
+                    continue
+                target.access_code_hash = hash_access_code(new_code)
+                target.access_code_cipher = encrypt_access_code(new_code)
+
+            updated += 1
+            if len(preview_rows) < 20:
+                preview_rows.append({
+                    "mentor_code": target.mentor_code,
+                    "name": target.name,
+                    "college": target.college,
+                    "direction_name": dirs[target.direction_id].name if target.direction_id in dirs else "",
+                    "email": target.email,
+                    "phone": target.phone,
+                    "office": target.office,
+                    "code_updated": bool(new_code),
+                })
+
+    if not matched_any_header:
+        raise ValueError("未识别到包含「姓名/导师编号」与「邮箱/电话」列的导师工作表")
 
     db.flush()
     return {
         "updated": updated,
         "skipped": skipped,
+        "skipped_sheets": skipped_sheets,
         "errors": errors,
         "preview_rows": preview_rows,
     }

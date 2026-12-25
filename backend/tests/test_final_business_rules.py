@@ -862,6 +862,36 @@ def test_16_unarchive_mentor_portal_and_contacts():
         cj_rec = next(r for r in s_res["records"] if r["mentor_code"] == "HJ-001")
         assert cj_rec["mentor_email"] == "cj.updated@hhu.edu.cn"
         assert cj_rec["mentor_office"] == "科学馆505"
+
+        # 多工作表原始 Excel 导入邮箱（含无关汇总表 Sheet1、跨院同名按工作表精准匹配、双邮箱换行清洗）
+        wb_multi = openpyxl.Workbook()
+        ws_sum = wb_multi.active
+        ws_sum.title = "Sheet1"
+        ws_sum.append(["专业", "人数"])
+        ws_sum.append(["环境工程", 1])
+        ws_sw = wb_multi.create_sheet("水文")
+        ws_sw.append(["序号", "学院", "姓名", "职称", "邮箱"])
+        ws_sw.append([1, "水文院", "陈娟", "教授", "chenjuan.sw@hhu.edu.cn；\ncj2@hhu.edu.cn"])
+        ws_hj = wb_multi.create_sheet("环境")
+        ws_hj.append(["序号", "学院", "姓名", "职称", "邮箱"])
+        ws_hj.append([1, "环境院", "陈娟", "教授", "chenjuan.hj@hhu.edu.cn"])
+        ws_hj.append([2, "环境院", "张明", "副教授", "  zhangming.new@hhu.edu.cn  "])
+        buf_multi = io.BytesIO()
+        wb_multi.save(buf_multi)
+        imp_multi = client.post(
+            f"/api/v1/admin/activities/{act_id}/mentors/import-contacts",
+            headers=hdr,
+            files={"file": ("multi.xlsx", buf_multi.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+        assert imp_multi.status_code == 200, imp_multi.text
+        imj = imp_multi.json()
+        assert imj["updated"] == 3 and not imj["errors"] and "Sheet1" in imj.get("skipped_sheets", []), imj
+        s_res = client.get("/api/v1/student/me/result", headers=s_hdr).json()
+        hj_emails = {r["mentor_name"]: r["mentor_email"] for r in s_res["records"]}
+        assert hj_emails["陈娟"] == "chenjuan.hj@hhu.edu.cn"
+        assert hj_emails["张明"] == "zhangming.new@hhu.edu.cn"
+        sw_ov = client.get("/api/v1/mentor/me/overview", headers=mw_hdr).json()
+        assert sw_ov["mentor"]["email"] == "chenjuan.sw@hhu.edu.cn; cj2@hhu.edu.cn"
     finally:
         app.dependency_overrides.clear()
         eng.dispose()
